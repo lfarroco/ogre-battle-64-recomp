@@ -1148,6 +1148,16 @@ The game runs end to end. A build boots the publisher stills, the title, the New
 Game opening, the map, missions and battles, the tutorial, the shop, the
 Organize Screen, the credits, the ending and the attract loop.
 
+- **Two crash items close as local-run faults (session 218).** Open work 2 (the
+  SIGBUS after a lost battle) and 5 (the teardown crash after the DMA census)
+  were both produced by local runs. The developer reports no crash report from a
+  player through the sixteen releases `v0.1.0` (2026-09-19) … `v0.9.1`
+  (2026-11-03) and states neither fault applies to a release. `build-app` and
+  `build-dist` are both `CMAKE_BUILD_TYPE=Release`, so a local run differs from
+  a package in the `OGRE_*` knobs it sets. This is a developer report and not a
+  measurement: no packaged binary was run to a lost battle. See
+  `docs/HANDOFF-2026-11-23-session218.md`.
+
 - **Documentation reference layer (session 217)** — `docs/reference/` holds the
   canonical memory map, the streamed-bank table, the GBI hash table and the
   scene-script description. `docs/reference/addresses.tsv` is the address
@@ -1718,13 +1728,21 @@ holds the evidence.
    `docs/HANDOFF-2026-09-30-session113.md`,
    `docs/HANDOFF-2026-09-27-session107.md` and
    `docs/HANDOFF-2026-09-20-session94.md` part 5.
-2. **SIGBUS after a lost battle, `func_800862C0+0x59A` at guest `0x80086328`.**
-   The faulting instruction is identified and the writer is not. The instruction
-   is `lw $s6, 4($a1)`, where `$a1` is `+0x7C` of an effect object; the value
-   looks like a misread record field, not a pointer, and the crash lands on a
-   scene/mode transition. The effect subsystem itself has no cross-bank call
-   site, so the write that corrupts the record list comes from another resident
-   function. See `docs/HANDOFF-2026-09-21-session96.md` §1.
+2. **SIGBUS after a lost battle, `func_800862C0+0x59A` at guest `0x80086328`.
+   Closed as not applicable to a release (session 218).** The report is one
+   occurrence from the local `build-app` binary on 2026-09-21. The developer
+   reports no crash report from a player through the sixteen releases `v0.1.0`
+   (2026-09-19) … `v0.9.1` (2026-11-03) and states this fault does not apply to
+   a release. `build-app` and `build-dist` are both configured
+   `CMAKE_BUILD_TYPE=Release` (`build-app/CMakeCache.txt`,
+   `build-dist/CMakeCache.txt`), so a local run differs from a packaged one in
+   the `OGRE_*` knobs it sets. The mechanism stays on record for a recurrence:
+   the instruction is `lw $s6, 4($a1)`, where `$a1` is `+0x7C` of an effect
+   object; the value looks like a misread record field, and the crash lands on a
+   scene/mode transition. The effect subsystem has no cross-bank call site, so
+   the write that corrupts the record list comes from another resident function.
+   `probe96` is reverted; its recipe is in the handoff's §1. See
+   `docs/HANDOFF-2026-09-21-session96.md` §1.
 3. **Title sprite green border, a regression.** A transparent sprite composites
    opaquely for 1-3 presents on a type's first appearance, and the sprite's colour
    texture border shows as exactly `(0,132,0)`. The mask and the combiner are
@@ -1741,9 +1759,12 @@ holds the evidence.
    are emitted in the call-plus-early-`return` shape that leaks the frame-pump
    stack if their scene is reached. See
    `docs/HANDOFF-2026-09-19-session86.md` §5 and `-session85.md` §8.
-5. **Teardown crash `func_8007F8E4+0x2F8` after the DMA census dump.** The
-   window-close path dumps the DMA census and then faults. See
-   `docs/HANDOFF-2026-09-19-session85.md` §4.
+5. **Teardown crash `func_8007F8E4+0x2F8` after the DMA census dump. Closed as
+   not applicable to a release (session 218).** The run that produced it set
+   `OGRE_DMA_TRACE_FULL=1` to accumulate the census, and the dump runs only on
+   the window-close path, so a release does not execute that path. No release
+   has drawn a crash report on window close (`docs/HANDOFF-2026-11-23-session218.md`).
+   See `docs/HANDOFF-2026-09-19-session85.md` §4 for the fault.
 6. **Latent static backlog.** `tools/stubmap.py report` classifies the 986 static
    dispatch targets as 0 missing-function candidates, 282 bank-selection
    candidates, 369 inert, 332 resolvable and 3 IMEM (session 213; the old entry
