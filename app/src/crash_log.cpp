@@ -88,7 +88,10 @@ std::atomic<size_t> g_stdout_written{0};
 std::atomic<bool> g_installed{false};
 std::atomic<bool> g_reported{false};
 
-char g_error_path[4096] = {};
+char g_error_paths[2][4096] = {};
+std::atomic<int> g_error_path_idx{-1};
+char g_dump_rdram_path[4096] = {};
+std::atomic<bool> g_has_dump_rdram{false};
 
 int g_saved_stdout = -1;
 int g_saved_stderr = -1;
@@ -392,7 +395,7 @@ bool write_ring_tail(Report& report, char* ring, std::atomic<size_t>& written, s
     return true;
 }
 
-void write_prelude(Report& report, const char* reason) {
+void write_prelude(Report& report, const char* reason, const char* error_path) {
     report.str("Ogre Battle 64: Recomp crash report\n");
     report.str("time: ");
     report.date();
@@ -409,7 +412,7 @@ void write_prelude(Report& report, const char* reason) {
     report.str("\nreason: ");
     report.str(reason);
     report.str("\nlog: ");
-    report.str(g_error_path);
+    report.str(error_path);
     report.str("\n\n--- stderr (last 200 lines) ---\n");
     if (!write_ring_tail(report, g_stderr_ring, g_stderr_written, kStderrLines)) {
         report.str("(empty)\n");
@@ -462,7 +465,7 @@ void write_host_symbol(Report& report, const void* address) {
 // report. On POSIX the dumps therefore run only behind a non-blocking
 // ftrylockfile probe; Windows has no such probe, so there the handler uses raw
 // writes only. Everything below is a raw write and cannot block.
-void write_guest_diagnostics(Report& report) {
+void write_guest_diagnostics(Report& report, bool in_signal) {
     const uint8_t* rdram = ultramodern::get_rdram_base();
     const int tid = (rdram != nullptr && ultramodern::this_thread() != 0)
                         ? static_cast<int>(TO_PTR(OSThread, ultramodern::this_thread())->id)
@@ -487,23 +490,8 @@ void write_guest_diagnostics(Report& report) {
     }
 
 #if !defined(_WIN32)
-    // The full call chain and the recorded history need the runtime's
-    // printf-based dumpers, so they run only when both stream locks are free.
-    bool stdio_free = true;
-    if (ftrylockfile(stdout) != 0) {
-        stdio_free = false;
-    } else {
-        funlockfile(stdout);
-    }
-    if (stdio_free) {
-        if (ftrylockfile(stderr) != 0) {
-            stdio_free = false;
-        } else {
-            funlockfile(stderr);
-        }
-    }
-    if (!stdio_free) {
-        report.str("  (call chain skipped: a stdio stream lock is held)\n");
+    if (in_signal) {
+        report.str("  (call chain skipped in signal handler)\n");
         return;
     }
     const int saved_stdout = io_dup(1);
@@ -542,15 +530,16 @@ void write_report(int signal_number, const void* instr, const void* data_addr, i
     if (once && g_reported.exchange(true)) {
         return;
     }
-    if (g_error_path[0] == '\0') {
+    const int path_idx = g_error_path_idx.load(std::memory_order_acquire);
+    if (path_idx < 0 || g_error_paths[path_idx][0] == '\0') {
         return;
     }
-    const int fd = io_open_trunc(g_error_path);
+    const int fd = io_open_trunc(g_error_paths[path_idx]);
     if (fd < 0) {
         return;
     }
     Report report{fd};
-    write_prelude(report, reason);
+    write_prelude(report, reason, g_error_paths[path_idx]);
 
     if (signal_number >= 0) {
         report.str("\nsignal: ");
@@ -608,22 +597,38 @@ void write_report(int signal_number, const void* instr, const void* data_addr, i
         report.str("\n");
     }
 
-    write_guest_diagnostics(report);
+    write_guest_diagnostics(report, signal_number >= 0);
 
     // OGRE_DUMP_RDRAM=<path>: the whole 8 MiB image alongside error.log, the
     // same dump the exit path writes, so a crash's data pointers can be
     // followed offline instead of guessed.
-    if (const char* dump_path = std::getenv("OGRE_DUMP_RDRAM")) {
+    if (g_has_dump_rdram.load(std::memory_order_acquire)) {
+        const char* dump_path = g_dump_rdram_path;
         uint8_t* dump_rdram = ultramodern::get_rdram_base();
-        if (dump_rdram != nullptr) {
-            FILE* file = std::fopen(dump_path, "wb");
-            if (file != nullptr) {
-                const size_t written = std::fwrite(dump_rdram, 1, 0x800000, file);
-                std::fclose(file);
+        if (dump_rdram != nullptr && dump_path[0] != '\0') {
+            const int dump_fd = io_open_trunc(dump_path);
+            if (dump_fd >= 0) {
+                size_t total_written = 0;
+                const size_t total_size = 0x800000;
+                while (total_written < total_size) {
+                    const size_t chunk = (total_size - total_written > 65536u)
+                                             ? 65536u
+                                             : (total_size - total_written);
+                    const io_ssize n = io_write(dump_fd, dump_rdram + total_written, static_cast<unsigned>(chunk));
+                    if (n > 0) {
+                        total_written += static_cast<size_t>(n);
+                        continue;
+                    }
+                    if (n < 0 && errno == EINTR) {
+                        continue;
+                    }
+                    break;
+                }
+                io_close(dump_fd);
                 report.str("\nrdram dump: ");
                 report.str(dump_path);
                 report.str(" (");
-                report.dec(static_cast<uint64_t>(written));
+                report.dec(static_cast<uint64_t>(total_written));
                 report.str(" bytes)\n");
             } else {
                 report.str("\nrdram dump: could not open ");
@@ -757,14 +762,23 @@ void set_directory(const std::filesystem::path& dir) {
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     const std::string path = (dir / "error.log").string();
+    const int next = (g_error_path_idx.load(std::memory_order_relaxed) == 0) ? 1 : 0;
     const size_t length =
-        path.size() < sizeof(g_error_path) - 1 ? path.size() : sizeof(g_error_path) - 1;
-    std::memcpy(g_error_path, path.c_str(), length);
-    g_error_path[length] = '\0';
+        path.size() < sizeof(g_error_paths[next]) - 1 ? path.size() : sizeof(g_error_paths[next]) - 1;
+    std::memcpy(g_error_paths[next], path.c_str(), length);
+    g_error_paths[next][length] = '\0';
+    g_error_path_idx.store(next, std::memory_order_release);
 }
 
 void install(const std::filesystem::path& dir) {
     set_directory(dir);
+    if (const char* dump_path = std::getenv("OGRE_DUMP_RDRAM")) {
+        const size_t len = std::strlen(dump_path);
+        const size_t copy_len = len < sizeof(g_dump_rdram_path) - 1 ? len : sizeof(g_dump_rdram_path) - 1;
+        std::memcpy(g_dump_rdram_path, dump_path, copy_len);
+        g_dump_rdram_path[copy_len] = '\0';
+        g_has_dump_rdram.store(copy_len > 0, std::memory_order_release);
+    }
     if (g_installed.exchange(true)) {
         return;
     }

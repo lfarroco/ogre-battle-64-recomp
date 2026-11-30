@@ -149,6 +149,7 @@ elif [ "$regen" = 1 ]; then
     make recomp
     make rsp-recomp
     make example-mods
+    make web-mods
     if [ -n "$(tracked_dirty)" ]; then
         tracked_dirty >&2
         die "the regeneration changed tracked files (above). Commit them, then
@@ -190,11 +191,12 @@ fi
 # byte-identical, and the workflow has no ROM to check that and refuses on the
 # commit alone. When the code matches, record the commit being released.
 echo "==> checking that the bundle is this tree's generated code"
-tar xzf "$bundle_out" -C "$tmp" ogre-data.txt RecompiledFuncs Bank*Funcs RspFuncs app/src/bank_funcs.inc
+tar xzf "$bundle_out" -C "$tmp" ogre-data.txt RecompiledFuncs Bank*Funcs RspFuncs app/src/bank_funcs.inc app/src/web_mods
 recorded=$(sed -n 's/^public commit: //p' "$tmp/ogre-data.txt")
 drift=$(diff -rq "$tmp/RecompiledFuncs" RecompiledFuncs; \
         diff -rq "$tmp/RspFuncs" RspFuncs; \
         diff -q "$tmp/app/src/bank_funcs.inc" app/src/bank_funcs.inc; \
+        diff -rq "$tmp/app/src/web_mods" app/src/web_mods; \
         for d in Bank*Funcs; do diff -rq "$tmp/$d" "$d"; done; true)
 if [ -n "$drift" ]; then
     printf '%s\n' "$drift" >&2
@@ -213,10 +215,10 @@ if [ "$recorded" != "$commit" ]; then
     } > "$manifest"
     COPYFILE_DISABLE=1 tar czf "$bundle_out" \
         --exclude '._*' --exclude '*/._*' --exclude '.DS_Store' --exclude '*/.DS_Store' \
-        ogre-data.txt RecompiledFuncs Bank*Funcs RspFuncs app/src/bank_funcs.inc build/mods/*.nrm
+        ogre-data.txt RecompiledFuncs Bank*Funcs RspFuncs app/src/bank_funcs.inc build/mods/*.nrm app/src/web_mods
     rm -f "$manifest"
 fi
-echo "    identical: RecompiledFuncs/ Bank*Funcs/ RspFuncs/ app/src/bank_funcs.inc"
+echo "    identical: RecompiledFuncs/ Bank*Funcs/ RspFuncs/ app/src/bank_funcs.inc app/src/web_mods/"
 echo "    records:   $(bundle_commit) (the commit this release builds)"
 
 if [ "$no_push" = 1 ]; then

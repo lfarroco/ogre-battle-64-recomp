@@ -410,80 +410,15 @@ bool scene_list_matches(const char* scene_list, uint16_t id) {
 }
 
 void poll_scene() {
-    // OGRE_PROBE55=1: the New Game sequence state per frame, logged on change:
-    // the scene-script step word (`D_8018F1C0`), the next-scene word
-    // (`D_8018F1C2`) and the three script-buffer words session 43 recorded
-    // (`0x80197B23`/`0x80197B38`/`0x80197B3C`). Session 53 used this to show the
-    // step stuck at 2 through the cathedral and then 0, with the buffer words
-    // never leaving 0.
-    {
-        static uint16_t lastStep = 0xFFFF, lastNext = 0xFFFF;
-        static uint32_t lastB23 = 0, lastB38 = 0, lastB3C = 0;
-        static uint32_t n = 0;
-        if ((getenv("OGRE_PROBE55") != nullptr) && (++n % 2 == 0)) {
-            uint8_t* rdram = ultramodern::get_rdram_base();
-            if (rdram != nullptr) {
-                const uint16_t step = (uint16_t)MEM_HU(0x0, (gpr)(int32_t)0x8018F1C0);
-                const uint16_t next = (uint16_t)MEM_HU(0x0, (gpr)(int32_t)0x8018F1C2);
-                const uint32_t b23 = (uint32_t)MEM_W(0x0, (gpr)(int32_t)0x80197B23);
-                const uint32_t b38 = (uint32_t)MEM_W(0x0, (gpr)(int32_t)0x80197B38);
-                const uint32_t b3c = (uint32_t)MEM_W(0x0, (gpr)(int32_t)0x80197B3C);
-                if (step != lastStep || next != lastNext || b23 != lastB23 || b38 != lastB38 || b3c != lastB3C) {
-                    fprintf(stderr, "[probe55] t=%ums scene=0x%04X step=%u next=0x%04X B23=0x%08X B38=0x%08X B3C=0x%08X\n",
-                            scene_elapsed_ms(), (unsigned)active_scene_id(), (unsigned)step, (unsigned)next,
-                            b23, b38, b3c);
-                    fflush(stderr);
-                    lastStep = step; lastNext = next; lastB23 = b23; lastB38 = b38; lastB3C = b3c;
-                }
-            }
-        }
-    }
-
-    // OGRE_PROBE57=1: the New Game sequence state, logged on change — the
-    // scene-script step word `D_8018F1C0`, the next-scene word `D_8018F1C2`, the
-    // cutscene vtable pointer the scene-0x0D exit dispatches through
-    // (`0x801D0830`) and the engine state words `0x8023A994`/`0x8023A960`.
-    // Session 54 used it to show the opening advance step 1 -> 2 -> handoff and
-    // then enter scene `0x07` with the step reset to 0.
-    {
-        static uint16_t lastStep = 0xFFFF, lastNext = 0xFFFF;
-        static uint32_t lastVt = 0xFFFFFFFFu, lastEng = 0xFFFFFFFFu;
-        static uint8_t lastE5C = 0xFF, lastF90 = 0xFF;
-        static uint32_t n = 0;
-        if ((getenv("OGRE_PROBE57") != nullptr) && (++n % 2 == 0)) {
-            uint8_t* rdram = ultramodern::get_rdram_base();
-            if (rdram != nullptr) {
-                const uint16_t step = (uint16_t)MEM_HU(0x0, (gpr)(int32_t)0x8018F1C0);
-                const uint16_t next = (uint16_t)MEM_HU(0x0, (gpr)(int32_t)0x8018F1C2);
-                const uint32_t vt = (uint32_t)MEM_W(0x0, (gpr)(int32_t)0x801D0830);
-                const uint32_t eng = (uint32_t)MEM_W(0x0, (gpr)(int32_t)0x8023A994);
-                const uint8_t e5c = (uint8_t)MEM_BU(0x0, (gpr)(int32_t)0x8023A960);
-                const uint8_t f90 = (uint8_t)MEM_BU(0x0, (gpr)(int32_t)0x801DFC90);
-                if (step != lastStep || next != lastNext || vt != lastVt ||
-                    eng != lastEng || e5c != lastE5C || f90 != lastF90) {
-                    fprintf(stderr,
-                            "[probe57] t=%ums scene=0x%04X step=%u next=0x%04X "
-                            "vt(801D0830)=0x%08X eng(8023A994)=0x%08X "
-                            "e5c(8023A960)=0x%02X f90(801DFC90)=0x%02X\n",
-                            (unsigned)scene_elapsed_ms(), (unsigned)active_scene_id(),
-                            (unsigned)step, (unsigned)next, vt, eng, (unsigned)e5c,
-                            (unsigned)f90);
-                    fflush(stderr);
-                    lastStep = step; lastNext = next; lastVt = vt;
-                    lastEng = eng; lastE5C = e5c; lastF90 = f90;
-                }
-            }
-        }
-    }
-
     try_force_scene();
 
     // OGRE_STEP=<n>: hold the scene-script step (see `forced_step`). The VM
     // rewrites D_8018F1C0 on every visit, so this must be re-applied per frame,
     // not once. Report the transition so a run says whether the hold engaged.
     static bool step_announced = false;
+    static const bool have_step_env = (getenv("OGRE_STEP") != nullptr);
     const bool holding = hold_step();
-    if (getenv("OGRE_STEP") != nullptr) {
+    if (have_step_env) {
         if (holding && !step_announced) {
             step_announced = true;
             fprintf(stderr, "[scene] seeded step %u while scene 0x%02X runs\n",
@@ -547,7 +482,8 @@ void poll_scene() {
     // loop top reads, and what the state block currently holds. "requested but
     // the word never shows it" and "the word shows it but the dispatcher
     // ignores it" are different bugs.
-    if (getenv("OGRE_SCENE_TRACE") != nullptr) {
+    static const bool scene_trace = (getenv("OGRE_SCENE_TRACE") != nullptr);
+    if (scene_trace) {
         static uint32_t last_trace = 0;
         if (scene_elapsed_ms() - last_trace >= 500) {
             last_trace = scene_elapsed_ms();
@@ -704,7 +640,9 @@ void report_unknown_module(uint32_t rom_offset, uint32_t ram_addr, uint32_t know
     if (rdram != nullptr) {
         uint16_t scene = MEM_H(0x0000, (gpr)(int32_t)0x800E810E);
         uint32_t desc = (uint32_t)MEM_W(0x0, (gpr)(int32_t)0x800E8294);
-        uint32_t mask = (desc != 0) ? (uint32_t)MEM_W(0x10, (gpr)(int32_t)desc) : 0;
+        uint32_t mask = (desc >= 0x80000000u && desc <= 0x807FFFECu)
+                            ? (uint32_t)MEM_W(0x10, (gpr)(int32_t)desc)
+                            : 0;
         printf("[bank]   scene=0x%04X descriptor=0x%08X record mask=0x%08X\n", scene, desc, mask);
     }
     fflush(stdout);
@@ -807,7 +745,9 @@ void on_streamed_dma(uint32_t rom_offset, uint32_t ram_addr, uint32_t /*size*/) 
             if (rdram != nullptr) {
                 uint16_t scene = MEM_H(0x0000, (gpr)(int32_t)0x800E810E);
                 uint32_t desc = (uint32_t)MEM_W(0x0, (gpr)(int32_t)0x800E8294);
-                uint32_t mask = (desc != 0) ? (uint32_t)MEM_W(0x10, (gpr)(int32_t)desc) : 0;
+                uint32_t mask = (desc >= 0x80000000u && desc <= 0x807FFFECu)
+                                    ? (uint32_t)MEM_W(0x10, (gpr)(int32_t)desc)
+                                    : 0;
                 printf("[bank]   scene=0x%04X descriptor=0x%08X record mask=0x%08X\n",
                        scene, desc, mask);
             }

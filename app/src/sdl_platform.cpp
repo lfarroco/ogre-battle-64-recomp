@@ -704,6 +704,21 @@ static void handle_speed_pad(Uint8 button) {
     }
 }
 
+static void window_drawable_size(SDL_Window* window, int* win_w, int* win_h, int* draw_w,
+                                 int* draw_h) {
+    SDL_GetWindowSize(window, win_w, win_h);
+#if SDL_VERSION_ATLEAST(2, 26, 0)
+    SDL_GetWindowSizeInPixels(window, draw_w, draw_h);
+#else
+    *draw_w = *win_w;
+    *draw_h = *win_h;
+#endif
+    if (*draw_w <= 0 || *draw_h <= 0) {
+        *draw_w = *win_w;
+        *draw_h = *win_h;
+    }
+}
+
 void pump_sdl_events(Platform& platform, bool* quit) {
     // Enumerate once: SDL reports already-connected controllers with
     // SDL_CONTROLLERDEVICEADDED events pushed at SDL_InitSubSystem time, and the
@@ -770,7 +785,7 @@ void pump_sdl_events(Platform& platform, bool* quit) {
     // and the Esc overlay is a second one) needs the overlay to have been shown
     // at least once, which `OGRE_OVERLAY_AT_MS` + `OGRE_OVERLAY_KEYS=Escape`
     // arrange. No effect unless set.
-    const uint32_t close_at_ms = env_millis("OGRE_WINDOW_CLOSE_AT_MS");
+    static const uint32_t close_at_ms = env_millis("OGRE_WINDOW_CLOSE_AT_MS");
     if (close_at_ms != 0 && platform_millis(platform) >= close_at_ms) {
         static bool close_sent = false;
         if (!close_sent) {
@@ -895,8 +910,7 @@ void pump_sdl_events(Platform& platform, bool* quit) {
                 int win_h = 0;
                 int draw_w = 0;
                 int draw_h = 0;
-                SDL_GetWindowSize(platform.window, &win_w, &win_h);
-                SDL_GL_GetDrawableSize(platform.window, &draw_w, &draw_h);
+                window_drawable_size(platform.window, &win_w, &win_h, &draw_w, &draw_h);
                 ogre_map_cursor_note_mouse(event.motion.x, event.motion.y, win_w, win_h, draw_w,
                                            draw_h);
                 ogre_mission_cursor_note_mouse(event.motion.x, event.motion.y, win_w, win_h,
@@ -930,8 +944,7 @@ void pump_sdl_events(Platform& platform, bool* quit) {
                 int win_h = 0;
                 int draw_w = 0;
                 int draw_h = 0;
-                SDL_GetWindowSize(platform.window, &win_w, &win_h);
-                SDL_GL_GetDrawableSize(platform.window, &draw_w, &draw_h);
+                window_drawable_size(platform.window, &win_w, &win_h, &draw_w, &draw_h);
                 ogre_map_cursor_click(event.button.x, event.button.y, win_w, win_h, draw_w, draw_h);
                 ogre_mission_cursor_click(event.button.x, event.button.y, win_w, win_h, draw_w,
                                           draw_h);
@@ -1049,7 +1062,8 @@ static uint16_t automation_buttons() {
     }
     // `OGRE_TAP_SCENE_BUTTON`: the scene-keyed schedule replaces the wall-clock
     // slot schedule entirely when it is set (`tap_schedule()` above).
-    if (getenv("OGRE_TAP_SCENE_BUTTON") != nullptr) {
+    static const bool have_tap_scene_button = (getenv("OGRE_TAP_SCENE_BUTTON") != nullptr);
+    if (have_tap_scene_button) {
         long press = 0;
         const uint16_t buttons = scene_button_tap(tap, press);
         static uint64_t logged_scene_taps = ~0ull;

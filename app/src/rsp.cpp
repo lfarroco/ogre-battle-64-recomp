@@ -123,28 +123,47 @@ static void log_task(const OSTask* task, const char* path) {
 }
 
 recomp::rsp::callbacks_t make_rsp_callbacks() {
+    static const bool rsp_trace = (getenv("OGRE_RSP_TRACE") != nullptr);
     return {
         .get_rsp_microcode = [](const OSTask* task) -> RspUcodeFunc* {
-            log_task(task, "sp_task_queue/microcode path");
+            static bool seen_njpeg = false;
+            static bool seen_audio = false;
+            static bool seen_gfx_stub = false;
             if ((uint32_t)task->t.ucode == kNjpegUcodeAddr) {
                 if (njpeg_enabled()) {
-                    printf("[rsp] task type %u submitted (njpeg microcode)\n", static_cast<unsigned>(task->t.type));
+                    if (rsp_trace || !seen_njpeg) {
+                        seen_njpeg = true;
+                        log_task(task, "sp_task_queue/microcode path");
+                        printf("[rsp] task type %u submitted (njpeg microcode)\n", static_cast<unsigned>(task->t.type));
+                    }
                     return njpeg_ucode;
                 }
+                log_task(task, "sp_task_queue/microcode path");
                 printf("[rsp] task type %u submitted (njpeg microcode disabled; stub)\n",
                        static_cast<unsigned>(task->t.type));
                 return stub_ucode;
             }
             if ((uint32_t)task->t.ucode == kAudioUcodeAddr) {
                 if (audio_ucode_enabled()) {
-                    printf("[rsp] task type %u submitted (audio microcode)\n", static_cast<unsigned>(task->t.type));
+                    if (rsp_trace || !seen_audio) {
+                        seen_audio = true;
+                        log_task(task, "sp_task_queue/microcode path");
+                        printf("[rsp] task type %u submitted (audio microcode)\n", static_cast<unsigned>(task->t.type));
+                    }
                     return audio_ucode_guard;
                 }
+                log_task(task, "sp_task_queue/microcode path");
                 printf("[rsp] task type %u submitted (audio microcode disabled; stub)\n",
                        static_cast<unsigned>(task->t.type));
                 return stub_ucode;
             }
-            printf("[rsp] task type %u submitted (stub microcode)\n", static_cast<unsigned>(task->t.type));
+            if (rsp_trace || task->t.type != 1 || !seen_gfx_stub) {
+                if (task->t.type == 1) {
+                    seen_gfx_stub = true;
+                }
+                log_task(task, "sp_task_queue/microcode path");
+                printf("[rsp] task type %u submitted (stub microcode)\n", static_cast<unsigned>(task->t.type));
+            }
             return stub_ucode;
         },
     };

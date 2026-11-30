@@ -2127,6 +2127,9 @@ struct FogWalker {
                 return;
             }
             if (op == 0xE4 || op == 0xE5) {  // G_TEXRECT / G_TEXRECTFLIP
+                if (off + 24 > 0x20000000u) {
+                    return;
+                }
                 if (white) {
                     ++white_groups;
                     if (lrs == uls || lrt == ult) {

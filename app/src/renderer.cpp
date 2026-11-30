@@ -351,8 +351,6 @@ struct Walker {
                     }
                 } else if (op == 0xFC) {  // G_SETCOMBINE
                     fog_white = (w1 == 0xFFFF73B9u);
-                } else if (op == 0xFD) {  // G_SETTIMG (handled just below too)
-                    fog_settimg = off;
                 }
             }
             if (op == 0xDB) {  // G_MOVEWORD: segment registers
@@ -377,6 +375,9 @@ struct Walker {
                 return;
             }
             if (op == 0xE4 || op == 0xE5) {  // G_TEXRECT / G_TEXRECTFLIP
+                if (off + 24 > 0x20000000u) {
+                    return;
+                }
                 const int16_t uls = int16_t(p0(rd32(rdram + off + 8 + 4), 16, 16));
                 const int16_t ult = int16_t(p0(rd32(rdram + off + 8 + 4), 0, 16));
                 const int16_t dsdx = int16_t(p0(rd32(rdram + off + 16 + 4), 16, 16));
@@ -402,7 +403,8 @@ struct Walker {
                         fog::repair(rdram, fog_layer, fog_settimg, fog_settile7, fog_loadtile,
                                     fog_settile0, fog_tilesize, fog_uls, fog_ult, fog_lrs, fog_lrt,
                                     rect_s, rect_t, verbose);
-                    if (getenv("OGRE_FOG_SUMMARY") != nullptr) {
+                    static const bool fog_summary = (getenv("OGRE_FOG_SUMMARY") != nullptr);
+                    if (fog_summary) {
                         fprintf(stderr,
                                 "[fog-group] dl=%u n=%u s=%d t=%d uls=%u ult=%u lrs=%u lrt=%u "
                                 "layer=%u used=0x%08X\n",
@@ -1582,13 +1584,12 @@ class RT64Renderer final : public ultramodern::renderer::RendererContext {
         // game spent on the frame: a frame that takes 2 s because it executes
         // 50x the work is a different bug from one that simply slept.
         static uint64_t last_entries = 0;
+        static const bool dl_trace = (getenv("OGRE_DL_TRACE") != nullptr);
         {
             uint64_t entries = ultramodern::debug_total_entry_count();
             const uint64_t delta = entries - last_entries;
             last_entries = entries;
-            // OGRE_DL_TRACE=1 prints every submission with its time; the default
-            // samples the first few and every tenth.
-            if (getenv("OGRE_DL_TRACE") != nullptr || dl_count_ <= 8 || (dl_count_ % 10) == 0) {
+            if (dl_trace || dl_count_ <= 8) {
                 // trace_millis, not time_since_start: the profiler and scheduler
                 // ring report on the same clock, so stalls can be lined up with
                 // the work the game was doing.
@@ -1599,7 +1600,8 @@ class RT64Renderer final : public ultramodern::renderer::RendererContext {
         }
 
         // OGRE_NOP_RECT=<selectors>: bisect aid, see the helper above.
-        if (const char* nop = getenv("OGRE_NOP_RECT")) {
+        static const char* nop = getenv("OGRE_NOP_RECT");
+        if (nop != nullptr) {
             static const std::vector<nop_rect::Selector> selectors = nop_rect::parse(nop);
             static uint32_t patched = 0;
             const bool verbose = (patched < 2);
@@ -1831,7 +1833,8 @@ class RT64Renderer final : public ultramodern::renderer::RendererContext {
         // OGRE_DL_DECODE=<dl>|all: dump the decoded command stream of one
         // submission. This is the ground truth for "which RDP command draws
         // this" questions (source size, texrect destination, combiner).
-        if (const char* dec = getenv("OGRE_DL_DECODE")) {
+        static const char* dec = getenv("OGRE_DL_DECODE");
+        if (dec != nullptr) {
             const bool all = (strcmp(dec, "all") == 0);
             const unsigned want = (unsigned)strtoul(dec, nullptr, 0);
             if (all || want == dl_count_) {
@@ -1844,7 +1847,7 @@ class RT64Renderer final : public ultramodern::renderer::RendererContext {
         }
         const auto dl_end = std::chrono::high_resolution_clock::now();
         const auto dl_ms = std::chrono::duration_cast<std::chrono::microseconds>(dl_end - dl_begin).count();
-        if (dl_count_ <= 8 || (dl_count_ % 10) == 0 || dl_ms > 100000) {
+        if (dl_trace || dl_count_ <= 8 || dl_ms > 100000) {
             fprintf(stderr, "[renderer]   processDisplayLists %lld us (dl %u)\n",
                     (long long)dl_ms, dl_count_);
             fflush(stderr);

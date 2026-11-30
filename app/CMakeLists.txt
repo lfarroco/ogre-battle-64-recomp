@@ -547,6 +547,7 @@ endif()
 # IDBFS filesystem for save persistence, and exports for the web shell.
 # (Compile flags are set globally above; the remaining flags apply at link.)
 if (EMSCRIPTEN)
+    option(OGRE_WASM_PROFILING_FUNCS "Keep C function names in wasm builds" OFF)
     target_link_options(ogrebattle64 PRIVATE
         -pthread
         -fexceptions
@@ -558,11 +559,10 @@ if (EMSCRIPTEN)
         "-sMAX_WEBGL_VERSION=2"
         
         "-sEXPORTED_FUNCTIONS=_ogre_start_boot,_ogre_poll_milestones,_ogre_web_mods_scan,_ogre_web_mods_count,_ogre_web_mods_id,_ogre_web_mods_name,_ogre_web_mods_description,_ogre_web_mods_enabled,_ogre_web_mod_set_enabled,_ogre_input_set,_ogre_input_debug,_ogre_audio_state_ptr,_ogre_audio_ring_ptr,_ogre_audio_frames_available,_ogre_web_settings_game_speed,_ogre_web_settings_set_game_speed,_ogre_web_settings_widescreen,_ogre_web_settings_set_widescreen,_ogre_web_settings_mouse,_ogre_web_settings_set_mouse,_ogre_web_settings_display_experiments,_ogre_web_chaos_frame,_ogre_web_active_scene,_ogre_web_widescreen_expand,_ogre_web_mouse_move,_ogre_web_mouse_click,_ogre_web_mouse_leave,_ogre_gfx_stats,_ogre_gfx_create_context,_ogre_gfx_set_canvas,_ogre_gfx_flush,_ogre_gfx_test_draw,_ogre_gfx_debug_tex,_ogre_gfx_debug_tex_count,_ogre_gfx_debug_last_tex,_ogre_gfx_debug_flags,_ogre_gfx_debug_fb_source,_ogre_set_trace_enabled,_ogre_send_prnmi,_ogre_guest_rdram,_ogre_debug_threads,_malloc,_free,_main"
-        # Session-16 diagnostic: keep C function names in the wasm so worker
-        # crash stacks identify the faulting game/runtime function. Remove
-        # before any release (costs size).
-        "--profiling-funcs"
         "-sEXPORTED_RUNTIME_METHODS=FS,IDBFS,ccall,cwrap,UTF8ToString,writeArrayToMemory,HEAPU8"
         "-lidbfs.js"
     )
+    if (OGRE_WASM_PROFILING_FUNCS)
+        target_link_options(ogrebattle64 PRIVATE "--profiling-funcs")
+    endif()
 endif()

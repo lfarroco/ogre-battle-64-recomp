@@ -2356,8 +2356,8 @@
       if (!window.__ogreGfxFlushStarted) {
         window.__ogreGfxFlushStarted = true;
         window.setInterval(function () {
-          Module._ogre_gfx_flush();
-          updateGfxStatus();
+          var rendererUp = Module._ogre_gfx_flush() !== 0;
+          updateGfxStatus(rendererUp);
         }, 16);
       }
     } catch (e3) {
@@ -2428,19 +2428,28 @@
   // Derived from existing exports (ogre_gfx_flush returns 1 once the renderer
   // object exists; #gfxstats carries the workload snapshot).
   var lastGfxStatusLine = "";
+  var lastGfxStatsText = null;
   var bootStallLogged = false;
 
-  function updateGfxStatus() {
+  function updateGfxStatus(rendererUpKnown) {
     if (gfxStatus.getAttribute("data-done") !== "1") {
       return;  // context not created yet; keep the "waiting" text
     }
-    var rendererUp = false;
-    try {
-      rendererUp = typeof Module._ogre_gfx_flush === "function" && Module._ogre_gfx_flush() !== 0;
-    } catch (e) {
-      rendererUp = false;
-    }
     var stats = gfxStats.textContent || "";
+    if (rendererUpKnown !== undefined && stats === lastGfxStatsText && lastGfxStatusLine !== "") {
+      return;
+    }
+    lastGfxStatsText = stats;
+    var rendererUp = false;
+    if (rendererUpKnown !== undefined) {
+      rendererUp = !!rendererUpKnown;
+    } else {
+      try {
+        rendererUp = typeof Module._ogre_gfx_flush === "function" && Module._ogre_gfx_flush() !== 0;
+      } catch (e) {
+        rendererUp = false;
+      }
+    }
     var tasks = 0, hasDraws = false;
     var m = /tasks=(\d+)/.exec(stats);
     if (m) {

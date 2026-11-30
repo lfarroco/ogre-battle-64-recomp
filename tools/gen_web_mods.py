@@ -277,7 +277,7 @@ namespace ogre_mod_{namespace} {{
 }}  // namespace ogre_mod_{namespace}
 """
         (args.out / f"{mod_id}.cpp").write_text(source)
-        entries.append({"manifest": manifest, "namespace": namespace,
+        entries.append({"id": mod_id, "manifest": manifest, "namespace": namespace,
                         "bytes": nrm.read_bytes(), "info": info})
 
     registry = [
@@ -293,6 +293,7 @@ namespace ogre_mod_{namespace} {{
     table = []
     find_body = []
     for entry in entries:
+        mod_id = entry["id"]
         manifest = entry["manifest"]
         namespace = entry["namespace"]
         data = entry["bytes"]
@@ -303,10 +304,10 @@ namespace ogre_mod_{namespace} {{
         registry.append(c_array(f"kBytes_{namespace}", data))
         registry.append("")
         table.append(
-            f'    {{"{namespace}", kBytes_{namespace}, sizeof(kBytes_{namespace})}},'
+            f'    {{"{mod_id}", kBytes_{namespace}, sizeof(kBytes_{namespace})}},'
         )
         find_body.append(
-            f'    if (std::strcmp(mod_id, "{namespace}") == 0) {{\n'
+            f'    if (std::strcmp(mod_id, "{mod_id}") == 0) {{\n'
             f"        return &ogre_static_mod_{namespace};\n"
             f"    }}"
         )
@@ -316,6 +317,7 @@ namespace ogre_mod_{namespace} {{
     # types are available.
     body = []
     for entry in entries:
+        mod_id = entry["id"]
         namespace = entry["namespace"]
         info = entry["info"]
         functions = ",\n".join(
@@ -344,7 +346,7 @@ recomp_func_t* const kFunctions_{namespace}[] = {{
 }}  // namespace
 
 extern \"C\" const recomp::mods::StaticModInfo ogre_static_mod_{namespace} = {{
-    "{namespace}",
+    "{mod_id}",
     1u,
     kFunctions_{namespace},
     {len(info['functions'])},
