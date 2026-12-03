@@ -2162,7 +2162,8 @@ static bool get_input(int controller_num, uint16_t* buttons, float* x, float* y)
     }
 
     if (controller_num == 0) {
-        ogre_input_trace_poll(pad_bits, key_bits);
+        ogre_input_trace_poll(pad_bits, key_bits,
+                              out_buttons & static_cast<uint16_t>(~(pad_bits | key_bits)));
     }
     *buttons = out_buttons;
     return true;

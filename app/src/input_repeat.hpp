@@ -21,28 +21,34 @@
 // retrace come n times sooner, so the game frame count, and with it this
 // timer, runs n times faster in real time. At x8 a held D-pad steps 80 times a
 // second in menus and on the world map, which is what reads as the pad
-// "spamming". Rewriting the delay and the rate for the duration of the routine
-// so that both frame counts are n times longer (`scale_repeat_timing`) gives
-// back the console's real-time pace. The settings block is part
-// of the save, so the scaled values are written on entry and the originals put
-// back before the routine returns; nothing else ever sees them.
+// "spamming". Making both frame counts n times longer
+// (`scale_repeat_timing`) gives back the console's real-time pace.
 //
 // The two calls are inserted into the generated `func_8007297C` by the
-// `[[patches.hook]]` entries in config/config.toml: one at the function's
-// entry, one at `L_80073054`, the only path to its `jr $ra`.
-extern "C" void ogre_input_repeat_begin(uint8_t* rdram);
+// `[[patches.hook]]` entries in config/config.toml. `begin` runs at
+// 0x800729C4, after the routine has summed delay + rate into `$s2` and
+// returned from `func_8008A600`, which can block on a message queue. It
+// overwrites `$s2` with the scaled threshold and the rate halfword with the
+// scaled rate, the only field the routine reads again. `end` runs at
+// `L_80073054`, the only path to the `jr $ra`, and puts the rate back. No call
+// lies between the two, so no other thread, checkpoint or save can see the
+// scaled value; the settings block at 0x800E9C08 is saved with the game.
+// `begin` also carries held buttons' timers over a speed change.
+extern "C" void ogre_input_repeat_begin(uint8_t* rdram, uint64_t* threshold_reg);
 extern "C" void ogre_input_repeat_end(uint8_t* rdram);
 
 // OGRE_INPUT_TRACE=1 logs, to stderr:
 //   * `poll pad=.. key=..`: each change of the D-pad bits a controller poll
-//     reports (`get_input`), with the pad and the keyboard apart;
+//     reports (`get_input`), with the pad, the keyboard and everything else
+//     (the mouse's edge scroll, the live console) apart;
 //   * `game vi=.. held=.. fire=..`: each game frame in which a direction is
 //     held or fires, after `func_8007297C` has run. `fire` is the game's own
 //     new-press-or-repeat word `D_800E79BC`, `stickfire` the stick-as-D-pad
 //     version `D_800C480A`, and `pad`/`stick` the raw `OSContPad[0]`.
 // The gap between `fire` lines while one direction is held is the repeat the
 // player sees.
-extern "C" void ogre_input_trace_poll(uint16_t pad_buttons, uint16_t key_buttons);
+extern "C" void ogre_input_trace_poll(uint16_t pad_buttons, uint16_t key_buttons,
+                                      uint16_t other_buttons);
 
 namespace ogre {
 
