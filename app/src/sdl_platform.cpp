@@ -4,6 +4,7 @@
 #include "bank_overlays.hpp"
 #include "crash_log.hpp"
 #include "input_map.hpp"
+#include "input_repeat.hpp"
 #include "map_cursor.hpp"
 #include "mission_cursor.hpp"
 #include "overlay.hpp"
@@ -2100,8 +2101,10 @@ static bool get_input(int controller_num, uint16_t* buttons, float* x, float* y)
     float console_x = 0.0f, console_y = 0.0f;
     uint16_t console = 0;
 
+    uint16_t key_bits = 0;
     if (controller_num == 0) {
-        out_buttons |= keyboard_buttons();
+        key_bits = keyboard_buttons();
+        out_buttons |= key_bits;
         console = console_input_take(&console_x, &console_y);
         out_buttons |= console;
         // A left click on a screen the mouse drives arms the game's `A` for a
@@ -2130,8 +2133,10 @@ static bool get_input(int controller_num, uint16_t* buttons, float* x, float* y)
         controller = g_platform.controllers[controller_num];
     }
 
+    uint16_t pad_bits = 0;
     if (controller != nullptr) {
-        out_buttons |= gamecontroller_buttons(controller);
+        pad_bits = gamecontroller_buttons(controller);
+        out_buttons |= pad_bits;
         // Left stick maps to the N64 analog stick. SDL's Y axis is negative up
         // (`SDL_GameControllerGetAxis`: -32768 up/left, 32767 down/right) and
         // the N64 pad's `stick_y` is positive up, so the sign is flipped here.
@@ -2156,6 +2161,9 @@ static bool get_input(int controller_num, uint16_t* buttons, float* x, float* y)
         return false;
     }
 
+    if (controller_num == 0) {
+        ogre_input_trace_poll(pad_bits, key_bits);
+    }
     *buttons = out_buttons;
     return true;
 }

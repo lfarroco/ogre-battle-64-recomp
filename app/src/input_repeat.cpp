@@ -2,8 +2,10 @@
 
 #include "input_repeat.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include <ultramodern/ultramodern.hpp>
@@ -32,6 +34,38 @@ uint16_t read_u16(const uint8_t* rdram, uint32_t guest) {
 
 void write_u16(uint8_t* rdram, uint32_t guest, uint16_t value) {
     std::memcpy(rdram + ((guest - 0x80000000u) ^ 2u), &value, sizeof(value));
+}
+
+// OGRE_INPUT_TRACE (see input_repeat.hpp).
+constexpr uint32_t kViCount = 0x800C4BCCu;      // retraces since boot
+constexpr uint32_t kPad0 = 0x800C4BF0u;         // OSContPad[0]: button, stick_x, stick_y
+constexpr uint32_t kHeld = 0x800E79B0u;         // held buttons, pad 0
+constexpr uint32_t kFired = 0x800E79BCu;        // new press or repeat this frame, pad 0
+constexpr uint32_t kStickFired = 0x800C480Au;   // the same with the stick as the D-pad
+constexpr uint16_t kDpad = 0x0F00u;
+
+uint8_t read_u8(const uint8_t* rdram, uint32_t guest) {
+    return rdram[(guest - 0x80000000u) ^ 3u];
+}
+
+uint32_t read_u32(const uint8_t* rdram, uint32_t guest) {
+    uint32_t value = 0;
+    std::memcpy(&value, rdram + (guest - 0x80000000u), sizeof(value));
+    return value;
+}
+
+double trace_ms() {
+    static const auto start = std::chrono::steady_clock::now();
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
+        .count();
+}
+
+bool trace_on() {
+    static const bool on = [] {
+        const char* value = std::getenv("OGRE_INPUT_TRACE");
+        return value != nullptr && value[0] != '\0' && std::strcmp(value, "0") != 0;
+    }();
+    return on;
 }
 
 // Only the game thread runs `func_8007297C`, and it does not recurse, so one
@@ -99,10 +133,49 @@ extern "C" void ogre_input_repeat_begin(uint8_t* rdram) {
 }
 
 extern "C" void ogre_input_repeat_end(uint8_t* rdram) {
+    if (trace_on()) {
+        // One line per game frame in which a D-pad direction is held or fires,
+        // so a held press shows its first repeat and its period directly.
+        const uint16_t held = read_u16(rdram, kHeld);
+        const uint16_t fired = read_u16(rdram, kFired);
+        const uint16_t stick_fired = read_u16(rdram, kStickFired);
+        static uint16_t last_held = 0;
+        if (((held | fired | stick_fired | last_held) & kDpad) != 0) {
+            std::fprintf(stderr,
+                         "[input-trace] t=%.1f game vi=%u held=%04X fire=%04X stickfire=%04X "
+                         "pad=%04X stick=%d,%d\n",
+                         trace_ms(), read_u32(rdram, kViCount), held, fired & kDpad,
+                         stick_fired & kDpad, read_u16(rdram, kPad0),
+                         static_cast<int8_t>(read_u8(rdram, kPad0 + 2)),
+                         static_cast<int8_t>(read_u8(rdram, kPad0 + 3)));
+            std::fflush(stderr);
+        }
+        last_held = held;
+    }
     if (!g_scaled) {
         return;
     }
     write_u16(rdram, kRepeatDelay, g_saved_delay);
     write_u16(rdram, kRepeatRate, g_saved_rate);
     g_scaled = false;
+}
+
+extern "C" void ogre_input_trace_poll(uint16_t pad_buttons, uint16_t key_buttons) {
+    if (!trace_on()) {
+        return;
+    }
+    // One line per change of the D-pad bits a poll reports, split by source, so
+    // a pad whose D-pad flickers shows up as a release/press pair between two
+    // game frames.
+    static uint16_t last_pad = 0;
+    static uint16_t last_key = 0;
+    pad_buttons &= kDpad;
+    key_buttons &= kDpad;
+    if (pad_buttons != last_pad || key_buttons != last_key) {
+        std::fprintf(stderr, "[input-trace] t=%.1f poll pad=%04X key=%04X\n", trace_ms(),
+                     pad_buttons, key_buttons);
+        std::fflush(stderr);
+        last_pad = pad_buttons;
+        last_key = key_buttons;
+    }
 }
