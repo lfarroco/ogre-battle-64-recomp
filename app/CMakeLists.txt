@@ -345,6 +345,7 @@ if (EMSCRIPTEN)
         src/hd_backgrounds.cpp
         src/map_cursor.cpp
         src/mission_cursor.cpp
+        src/input_repeat.cpp
         src/ram_key.cpp
         src/web_mods.cpp
     )
@@ -370,6 +371,7 @@ else()
         src/hd_backgrounds.cpp
         src/map_cursor.cpp
         src/mission_cursor.cpp
+        src/input_repeat.cpp
         src/ram_key.cpp
     )
 endif()
