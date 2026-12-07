@@ -135,8 +135,14 @@ std::atomic<uint32_t> g_load_seq{0};      // load_tile_texture() calls started
 std::atomic<uint32_t> g_load_done{0};     // ... finished
 std::atomic<uint32_t> g_load_w{0}, g_load_h{0};   // requested texel rect
 std::atomic<uint32_t> g_load_siz{0}, g_load_fmt{0}, g_load_timgw{0}, g_load_addr{0};
+std::atomic<uint32_t> g_stats_tasks{0};
+std::atomic<uint32_t> g_stats_rects{0};
 
 void refresh_stats_snapshot() {
+    g_stats_tasks.store(static_cast<uint32_t>(g_workload.tasks), std::memory_order_relaxed);
+    const uint64_t rects = g_workload.fillrect + g_workload.texrect;
+    g_stats_rects.store(rects > 0xFFFFFFFFu ? 0xFFFFFFFFu : static_cast<uint32_t>(rects),
+                        std::memory_order_relaxed);
     std::string summary = gbi::format_summary(g_workload);
     snprintf(g_stats_snapshot, sizeof(g_stats_snapshot), "%s", summary.c_str());
 }
@@ -2535,6 +2541,7 @@ struct GlFramebuffer {
     // which used to refuse the njpeg pass that drew rows 0..239 of 0x025C00 (the
     // cathedral backdrop's black top-left quadrant).
     std::vector<uint64_t> era_row_hash;
+    std::vector<uint64_t> era_row_seq;
 };
 
 // One RDP depth image (`G_SETZIMG`) as a GL renderbuffer. RT64's depth
@@ -3252,12 +3259,17 @@ class WebGLRenderer final : public ultramodern::renderer::RendererContext {
         if (rdram_ == nullptr || fb.row_bytes == 0 || fb.height <= 0) {
             return;
         }
-        if (fb.era_row_hash.size() != static_cast<size_t>(fb.height)) {
-            fb.era_row_hash.assign(static_cast<size_t>(fb.height), 0);
+        const size_t need = static_cast<size_t>(fb.height);
+        if (fb.era_row_hash.size() != need) {
+            fb.era_row_hash.assign(need, 0);
+            fb.era_row_seq.assign(need, 0);
         }
         const int lo = std::max(0, gy0);
         const int hi = std::min(fb.height - 1, gy1);
         for (int gy = lo; gy <= hi; ++gy) {
+            if (fb.era_row_seq[gy] == fb_batch_seq_) {
+                continue;
+            }
             if (static_cast<uint64_t>(address) +
                     static_cast<uint64_t>(gy + 1) * fb.row_bytes >
                 gbi::kRdramSize) {
@@ -3266,11 +3278,14 @@ class WebGLRenderer final : public ultramodern::renderer::RendererContext {
             const uint64_t h = XXH3_64bits(
                 rdram_ + address + static_cast<uint32_t>(gy) * fb.row_bytes, fb.row_bytes);
             fb.era_row_hash[gy] = (h == 0 ? 1 : h);
+            fb.era_row_seq[gy] = fb_batch_seq_;
         }
     }
 
     void clear_era_rows(GlFramebuffer& fb) {
-        fb.era_row_hash.assign(static_cast<size_t>(std::max(fb.height, 0)), 0);
+        const size_t n = static_cast<size_t>(std::max(fb.height, 0));
+        fb.era_row_hash.assign(n, 0);
+        fb.era_row_seq.assign(n, 0);
     }
 
     // Starts a writeback era when the first draw since the last writeback binds
@@ -4681,58 +4696,89 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
             }
         }
 
-        // Which GL framebuffer the current draw targets (null = the canvas).
         uint32_t bound_fb_address = 0;
         GlFramebuffer* bound_fb = nullptr;
-        // One batch = the draws one flush executes. The RDRAM reference of a
-        // framebuffer with rows already pending is re-tested once per batch, not
-        // once per draw (see snapshot_fb_ram_before_draw).
         ++fb_batch_seq_;
-        // The previous draw's uniform key (see draw_uniform_key). Reset per
-        // flush: blit_to_canvas() at the end of a flush rewrites uniforms, so a
-        // key from one batch does not describe the program's state in the next.
         uint64_t last_ukey = 0;
         bool have_ukey = false;
 
+        if (!cmds.empty()) {
+            size_t total_verts = 0;
+            for (const DrawCmd& cmd : cmds) {
+                total_verts += static_cast<size_t>(cmd.vertex_count);
+            }
+            batch_vbuf_.resize(total_verts * 10);
+            float* dst = batch_vbuf_.data();
+            for (const DrawCmd& cmd : cmds) {
+                const int cnt = cmd.vertex_count;
+                for (int i = 0; i < cnt; ++i) {
+                    dst[0] = cmd.pos[i * 2 + 0];
+                    dst[1] = cmd.pos[i * 2 + 1];
+                    dst[2] = cmd.uv[i * 2 + 0];
+                    dst[3] = cmd.uv[i * 2 + 1];
+                    dst[4] = cmd.shade[i * 4 + 0];
+                    dst[5] = cmd.shade[i * 4 + 1];
+                    dst[6] = cmd.shade[i * 4 + 2];
+                    dst[7] = cmd.shade[i * 4 + 3];
+                    dst[8] = (cmd.w[i] > 0.0f) ? cmd.w[i] : 1.0f;
+                    dst[9] = cmd.z[i];
+                    dst += 10;
+                }
+            }
+            glBufferData(GL_ARRAY_BUFFER,
+                         static_cast<GLsizeiptr>(batch_vbuf_.size() * sizeof(float)),
+                         batch_vbuf_.data(), GL_DYNAMIC_DRAW);
+            glUniform1i(u_.tex0, 0);
+            glUniform1i(u_.tex1, 1);
+        }
+
+        int vp_x = 0, vp_y = 0, vp_w = -1, vp_h = -1;
+        int sc_en = -1, sc_x = 0, sc_y = 0, sc_w = -1, sc_h = -1;
+        int bl_en = -1;
+        bool bl_func_set = false;
+        int dp_en = -1, dp_mask = -1;
+        GLenum dp_func = 0;
+        GLuint cur_tex0 = 0, cur_tex1 = 0;
+        GLenum cur_active_tex = 0;
+        GLint cur_filt0 = 0, cur_filt1 = 0;
+        GLint voffset = 0;
+
         for (const DrawCmd& cmd : cmds) {
-            // Bind the RDP colour image this draw renders into. A zero address
-            // means the game never set one, and the draw goes to the canvas -
-            // the prototype's original path.
+            const int count = cmd.vertex_count;
+            const GLint draw_first = voffset;
+            voffset += count;
             if (cmd.fb_address != bound_fb_address || bound_fb == nullptr) {
                 if (cmd.fb_address != 0) {
                     GlFramebuffer& fb = ensure_framebuffer(cmd);
                     bound_fb = (fb.fbo != 0) ? &fb : nullptr;
                     bound_fb_address = cmd.fb_address;
+                    cur_active_tex = 0;
+                    cur_tex0 = 0;
+                    cur_tex1 = 0;
+                    cur_filt0 = 0;
+                    cur_filt1 = 0;
+                    dp_mask = -1;
                 } else {
                     bound_fb = nullptr;
                     bound_fb_address = 0;
                 }
                 glBindFramebuffer(GL_FRAMEBUFFER, bound_fb != nullptr ? bound_fb->fbo : 0);
-                // The first draw into a target since its last writeback takes
-                // the RDRAM reference the writeback will compare against (see
-                // snapshot_fb_ram_before_draw).
                 if (bound_fb != nullptr) {
                     snapshot_fb_ram_before_draw(*bound_fb, bound_fb_address);
                 }
             }
-            // The draw's NDC was built against `cmd.fb_height_px` (the
-            // screen height `target_height_px` returned when the draw was
-            // recorded), not against the colour image's tallest height. The
-            // colour image can be taller than the draw's screen: the title's
-            // 320x240 rects go into a 320x476 image that an earlier draw grew,
-            // and a viewport of the image's full height stretched the rects
-            // over all 476 rows, so the presenter's 239-row visible area showed
-            // the top half of the scene at 2x (session 186). Map the NDC into
-            // `cmd.fb_height_px` rows at the top of the image, which is where
-            // the RDP's screen row 0 is and where the scissor already points.
+            int want_vp_x = 0, want_vp_y = 0, want_vp_w = canvas_width_, want_vp_h = canvas_height_;
             if (bound_fb != nullptr) {
-                const int vw = std::clamp(static_cast<int>(cmd.fb_width_px), 1,
-                                          bound_fb->width);
-                const int vh = std::clamp(static_cast<int>(cmd.fb_height_px), 1,
-                                          bound_fb->height);
-                glViewport(0, bound_fb->height - vh, vw, vh);
-            } else {
-                glViewport(0, 0, canvas_width_, canvas_height_);
+                want_vp_w = std::clamp(static_cast<int>(cmd.fb_width_px), 1, bound_fb->width);
+                want_vp_h = std::clamp(static_cast<int>(cmd.fb_height_px), 1, bound_fb->height);
+                want_vp_y = bound_fb->height - want_vp_h;
+            }
+            if (want_vp_x != vp_x || want_vp_y != vp_y || want_vp_w != vp_w || want_vp_h != vp_h) {
+                glViewport(want_vp_x, want_vp_y, want_vp_w, want_vp_h);
+                vp_x = want_vp_x;
+                vp_y = want_vp_y;
+                vp_w = want_vp_w;
+                vp_h = want_vp_h;
             }
             const int target_height = bound_fb != nullptr ? bound_fb->height : canvas_height_;
             if (bound_fb == nullptr) {
@@ -4786,27 +4832,16 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
                     }
                 }
                 if (depth_needs_clear_.erase(want_depth) != 0) {
-                    // The clear to the far value, on the first draw that uses a
-                    // depth image after it was created or invalidated, so
-                    // GL_LESS passes everywhere there. RT64 clears its depth
-                    // target when it creates it as well and otherwise keeps the
-                    // contents.
-                    //
-                    // The scissor must be off for the clear. This runs inside
-                    // the draw loop before the draw's own scissor is applied, so
-                    // the clear used to inherit whatever rect the previous draw
-                    // left; a depth image shared by a 320x240 screen and a
-                    // 640x480 one (scene 0x0A's stills share `0x2E6840`) was
-                    // only cleared inside that stale rect and the rest kept the
-                    // renderbuffer's zero fill.
-                    const GLboolean scissor_was = glIsEnabled(GL_SCISSOR_TEST);
-                    glDisable(GL_SCISSOR_TEST);
-                    glDepthMask(GL_TRUE);
+                    if (sc_en != 0) {
+                        glDisable(GL_SCISSOR_TEST);
+                        sc_en = 0;
+                    }
+                    if (dp_mask != 1) {
+                        glDepthMask(GL_TRUE);
+                        dp_mask = 1;
+                    }
                     glClearDepthf(1.0f);
                     glClear(GL_DEPTH_BUFFER_BIT);
-                    if (scissor_was) {
-                        glEnable(GL_SCISSOR_TEST);
-                    }
                 }
                 // One-shot: the depth attachment is on the framebuffer this draw
                 // uses. A colour-only framebuffer makes GL_DEPTH_TEST a no-op,
@@ -4883,66 +4918,55 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
                                cmd.sx0, cmd.sy0, cmd.sx1, cmd.sy1,
                                cmd.pos[0], cmd.pos[1], cmd.uv[0], cmd.uv[1]);
             }
-            // The per-draw uniform block. It is uploaded only when this draw's
-            // values differ from the previous draw's (see draw_uniform_key):
-            // the GL program keeps them otherwise, and the mission's terrain
-            // and sprite runs repeat the same combiner, blender and tile state.
             const int zclip =
                 (cmd.kind == 0 && !cmd.z_source_prim && !cmd.no_near_clip) ? 1 : 0;
+            const uint32_t dbg_flags = g_debug_flags.load(std::memory_order_relaxed);
+            const int dbg_mode = static_cast<int>((dbg_flags >> 3) & 3);
+            const int show_alpha = (dbg_flags & 131072u) != 0 ? 1 : 0;
+            const unsigned dither_frame = present_requests_.load(std::memory_order_relaxed);
             const uint64_t ukey = draw_uniform_key(
-                cmd, static_cast<int>((g_debug_flags.load(std::memory_order_relaxed) >> 3) & 3),
-                (g_debug_flags.load(std::memory_order_relaxed) & 131072u) != 0 ? 1 : 0,
-                persp_correct_ ? 1 : 0, hp_fb_ ? 65535 : 255,
-                present_requests_.load(std::memory_order_relaxed), flushed_cmds_, zclip, texf_);
+                cmd, dbg_mode, show_alpha, persp_correct_ ? 1 : 0,
+                hp_fb_ ? 65535 : 255, dither_frame, flushed_cmds_, zclip, texf_);
             const bool upload_uniforms = !have_ukey || ukey != last_ukey;
             last_ukey = ukey;
             have_ukey = true;
-            auto seti = [this](const char* name, int v) {
-                glUniform1i(uloc(name), v);
-            };
             if (upload_uniforms) {
-                seti("u_ca0", cmd.ca[0]); seti("u_cb0", cmd.cb[0]); seti("u_cc0", cmd.cc[0]); seti("u_cd0", cmd.cd[0]);
-                seti("u_aa0", cmd.aa[0]); seti("u_ab0", cmd.ab[0]); seti("u_ac0", cmd.ac[0]); seti("u_ad0", cmd.ad[0]);
-                seti("u_ca1", cmd.ca[1]); seti("u_cb1", cmd.cb[1]); seti("u_cc1", cmd.cc[1]); seti("u_cd1", cmd.cd[1]);
-                seti("u_aa1", cmd.aa[1]); seti("u_ab1", cmd.ab[1]); seti("u_ac1", cmd.ac[1]); seti("u_ad1", cmd.ad[1]);
-                seti("u_cycle", cmd.cycle);
-                seti("u_debug_mode",
-                     static_cast<int>((g_debug_flags.load(std::memory_order_relaxed) >> 3) & 3));
-                seti("u_show_alpha",
-                     (g_debug_flags.load(std::memory_order_relaxed) & 131072u) != 0 ? 1 : 0);
-                seti("u_persp", persp_correct_ ? 1 : 0);
-                // Blender (render mode) uniforms.
-                seti("u_force_blend", cmd.force_blend ? 1 : 0);
-                seti("u_blend_approx", cmd.blend_approx);
-                seti("u_combiner_cycles", cmd.combiner_cycles);
-                // Alpha compare and coverage. `u_cvg_range` is the attachment's
-                // step count: RT64 uses 65535 when the render target is the
-                // high-precision (RGBA16F) colour buffer and 255 otherwise.
-                seti("u_ac", cmd.acmp);
-                // RT64's alpha-dither seeds: the frame count and the draw's index
-                // (see the `dither_init_rand` port). Only G_AC_DITHER reads them.
-                glUniform1ui(uloc("u_dither_frame"),
-                             present_requests_.load(std::memory_order_relaxed));
-                glUniform1ui(uloc("u_dither_instance"), flushed_cmds_);
-                seti("u_cvg_x_alpha", cmd.cvg_x_alpha ? 1 : 0);
-                seti("u_cvg_dst", cmd.cvg_dst);
-                seti("u_alpha_blend", cmd.alpha_blend ? 1 : 0);
-                glUniform1f(uloc("u_cvg_range"),
-                            hp_fb_ ? 65535.0f : 255.0f);
-                seti("u_bp0", cmd.bp[0]); seti("u_bm0", cmd.bm[0]);
-                seti("u_ba0", cmd.ba[0]); seti("u_bb0", cmd.bb[0]);
-                seti("u_bp1", cmd.bp[1]); seti("u_bm1", cmd.bm[1]);
-                seti("u_ba1", cmd.ba[1]); seti("u_bb1", cmd.bb[1]);
+                glUniform1i(u_.ca0, cmd.ca[0]); glUniform1i(u_.cb0, cmd.cb[0]);
+                glUniform1i(u_.cc0, cmd.cc[0]); glUniform1i(u_.cd0, cmd.cd[0]);
+                glUniform1i(u_.aa0, cmd.aa[0]); glUniform1i(u_.ab0, cmd.ab[0]);
+                glUniform1i(u_.ac0, cmd.ac[0]); glUniform1i(u_.ad0, cmd.ad[0]);
+                glUniform1i(u_.ca1, cmd.ca[1]); glUniform1i(u_.cb1, cmd.cb[1]);
+                glUniform1i(u_.cc1, cmd.cc[1]); glUniform1i(u_.cd1, cmd.cd[1]);
+                glUniform1i(u_.aa1, cmd.aa[1]); glUniform1i(u_.ab1, cmd.ab[1]);
+                glUniform1i(u_.ac1, cmd.ac[1]); glUniform1i(u_.ad1, cmd.ad[1]);
+                glUniform1i(u_.cycle, cmd.cycle);
+                glUniform1i(u_.debug_mode, dbg_mode);
+                glUniform1i(u_.show_alpha, show_alpha);
+                glUniform1i(u_.persp, persp_correct_ ? 1 : 0);
+                glUniform1i(u_.force_blend, cmd.force_blend ? 1 : 0);
+                glUniform1i(u_.blend_approx, cmd.blend_approx);
+                glUniform1i(u_.combiner_cycles, cmd.combiner_cycles);
+                glUniform1i(u_.ac, cmd.acmp);
+                glUniform1ui(u_.dither_frame, dither_frame);
+                glUniform1ui(u_.dither_instance, flushed_cmds_);
+                glUniform1i(u_.cvg_x_alpha, cmd.cvg_x_alpha ? 1 : 0);
+                glUniform1i(u_.cvg_dst, cmd.cvg_dst);
+                glUniform1i(u_.alpha_blend, cmd.alpha_blend ? 1 : 0);
+                glUniform1f(u_.cvg_range, hp_fb_ ? 65535.0f : 255.0f);
+                glUniform1i(u_.bp0, cmd.bp[0]); glUniform1i(u_.bm0, cmd.bm[0]);
+                glUniform1i(u_.ba0, cmd.ba[0]); glUniform1i(u_.bb0, cmd.bb[0]);
+                glUniform1i(u_.bp1, cmd.bp[1]); glUniform1i(u_.bm1, cmd.bm[1]);
+                glUniform1i(u_.ba1, cmd.ba[1]); glUniform1i(u_.bb1, cmd.bb[1]);
 
-                glUniform4fv(uloc("u_prim"), 1, cmd.prim);
-                glUniform4fv(uloc("u_env"), 1, cmd.env);
-                glUniform4fv(uloc("u_fog_color"), 1, cmd.fog);
-                glUniform4fv(uloc("u_blend_color"), 1, cmd.blend_color);
-                glUniform1f(uloc("u_k4"), cmd.k4);
-                glUniform1f(uloc("u_k5"), cmd.k5);
-                glUniform3fv(uloc("u_key_center"), 1, cmd.key_center);
-                glUniform3fv(uloc("u_key_scale"), 1, cmd.key_scale);
-                seti("u_zclip", zclip);
+                glUniform4fv(u_.prim, 1, cmd.prim);
+                glUniform4fv(u_.env, 1, cmd.env);
+                glUniform4fv(u_.fog_color, 1, cmd.fog);
+                glUniform4fv(u_.blend_color, 1, cmd.blend_color);
+                glUniform1f(u_.k4, cmd.k4);
+                glUniform1f(u_.k5, cmd.k5);
+                glUniform3fv(u_.key_center, 1, cmd.key_center);
+                glUniform3fv(u_.key_scale, 1, cmd.key_scale);
+                glUniform1i(u_.zclip, zclip);
             }
 
             // One-shot: a draw whose evaluated combiner mux reads KEY_CENTER (B)
@@ -4972,81 +4996,71 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
                 }
             }
 
-            // A draw into a framebuffer must not sample that framebuffer's own
-            // texture. Bind the 1x1 white fallback to both units before every
-            // draw; a textured draw replaces them below. This is the other half
-            // of the feedback-loop fix in upload_framebuffer: GL rejects a draw
-            // whose program samples a texture attached to the bound framebuffer,
-            // and the target's own texture is the one upload_framebuffer left
-            // bound.
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, white_tex_);
-            glUniform1i(uloc("u_tex0"), 0);
-            glActiveTexture(GL_TEXTURE1);
-            glBindTexture(GL_TEXTURE_2D, white_tex_);
-            glUniform1i(uloc("u_tex1"), 1);
-            glActiveTexture(GL_TEXTURE0);
+            auto lookup = [this](uint64_t key) -> GLuint {
+                auto it = gl_textures_.find(key);
+                return (key != 0 && it != gl_textures_.end()) ? it->second.tex : white_tex_;
+            };
+            const GLuint want_tex0 = cmd.textured ? lookup(cmd.tex_key) : white_tex_;
+            const GLuint want_tex1 = cmd.textured ? lookup(cmd.tex_key1) : white_tex_;
+            if (want_tex0 != cur_tex0) {
+                if (cur_active_tex != GL_TEXTURE0) {
+                    glActiveTexture(GL_TEXTURE0);
+                    cur_active_tex = GL_TEXTURE0;
+                }
+                glBindTexture(GL_TEXTURE_2D, want_tex0);
+                cur_tex0 = want_tex0;
+                cur_filt0 = 0;
+            }
+            if (want_tex1 != cur_tex1) {
+                if (cur_active_tex != GL_TEXTURE1) {
+                    glActiveTexture(GL_TEXTURE1);
+                    cur_active_tex = GL_TEXTURE1;
+                }
+                glBindTexture(GL_TEXTURE_2D, want_tex1);
+                cur_tex1 = want_tex1;
+                cur_filt1 = 0;
+            }
 
             if (cmd.textured) {
-                // TEXEL0's and TEXEL1's tile images are separate GL textures,
-                // each with its own UV transform (the title sprites take their
-                // colour from tile 1 and their alpha mask from tile 0).
-                auto lookup = [this](uint64_t key) -> GLuint {
-                    auto it = gl_textures_.find(key);
-                    return (key != 0 && it != gl_textures_.end()) ? it->second.tex : white_tex_;
-                };
-                glActiveTexture(GL_TEXTURE0);
-                glBindTexture(GL_TEXTURE_2D, lookup(cmd.tex_key));
-                glUniform1i(uloc("u_tex0"), 0);
-                glActiveTexture(GL_TEXTURE1);
-                glBindTexture(GL_TEXTURE_2D, lookup(cmd.tex_key1));
-                glUniform1i(uloc("u_tex1"), 1);
                 if (texf_ == 0) {
-                    // The GL sampler decides filtering per texture object, not
-                    // per draw, so it is set here from this draw's G_TF_* while
-                    // each unit is bound.
                     const GLint filt = (cmd.tex_filter != 0) ? GL_LINEAR : GL_NEAREST;
-                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filt);
-                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filt);
-                    glActiveTexture(GL_TEXTURE0);
-                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filt);
-                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filt);
+                    if (cur_filt0 != filt) {
+                        if (cur_active_tex != GL_TEXTURE0) {
+                            glActiveTexture(GL_TEXTURE0);
+                            cur_active_tex = GL_TEXTURE0;
+                        }
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filt);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filt);
+                        cur_filt0 = filt;
+                    }
+                    if (cur_filt1 != filt) {
+                        if (cur_active_tex != GL_TEXTURE1) {
+                            glActiveTexture(GL_TEXTURE1);
+                            cur_active_tex = GL_TEXTURE1;
+                        }
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filt);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filt);
+                        cur_filt1 = filt;
+                    }
                 }
-                glActiveTexture(GL_TEXTURE0);
-                // The RDP sampler state (RT64 RDPTile per unit). The shader
-                // samples with texelFetch and filters in fp32; `u_texf` selects
-                // the GL fixed-function sampler instead, for the A/B.
                 if (upload_uniforms) {
-                    glUniform2f(uloc("u_tsize0"),
-                                cmd.tex_size[0][0], cmd.tex_size[0][1]);
-                    glUniform2f(uloc("u_tsize1"),
-                                cmd.tex_size[1][0], cmd.tex_size[1][1]);
-                    glUniform2f(uloc("u_torig0"),
-                                cmd.tex_origin[0], cmd.tex_origin[1]);
-                    glUniform2f(uloc("u_torig1"),
-                                cmd.tex_origin1[0], cmd.tex_origin1[1]);
-                    glUniform2i(uloc("u_tcm0"),
-                                cmd.tex_cms[0], cmd.tex_cmt[0]);
-                    glUniform2i(uloc("u_tcm1"),
-                                cmd.tex_cms[1], cmd.tex_cmt[1]);
-                    glUniform2i(uloc("u_tmask0"),
-                                cmd.tex_masks[0], cmd.tex_maskt[0]);
-                    glUniform2i(uloc("u_tmask1"),
-                                cmd.tex_masks[1], cmd.tex_maskt[1]);
-                    glUniform2f(uloc("u_twin0"),
-                                static_cast<float>(cmd.tex_win[0][0]),
+                    glUniform2f(u_.tsize0, cmd.tex_size[0][0], cmd.tex_size[0][1]);
+                    glUniform2f(u_.tsize1, cmd.tex_size[1][0], cmd.tex_size[1][1]);
+                    glUniform2f(u_.torig0, cmd.tex_origin[0], cmd.tex_origin[1]);
+                    glUniform2f(u_.torig1, cmd.tex_origin1[0], cmd.tex_origin1[1]);
+                    glUniform2i(u_.tcm0, cmd.tex_cms[0], cmd.tex_cmt[0]);
+                    glUniform2i(u_.tcm1, cmd.tex_cms[1], cmd.tex_cmt[1]);
+                    glUniform2i(u_.tmask0, cmd.tex_masks[0], cmd.tex_maskt[0]);
+                    glUniform2i(u_.tmask1, cmd.tex_masks[1], cmd.tex_maskt[1]);
+                    glUniform2f(u_.twin0, static_cast<float>(cmd.tex_win[0][0]),
                                 static_cast<float>(cmd.tex_win[0][1]));
-                    glUniform2f(uloc("u_twin1"),
-                                static_cast<float>(cmd.tex_win[1][0]),
+                    glUniform2f(u_.twin1, static_cast<float>(cmd.tex_win[1][0]),
                                 static_cast<float>(cmd.tex_win[1][1]));
-                    glUniform2f(uloc("u_tshift0"),
-                                cmd.tex_shift[0][0], cmd.tex_shift[0][1]);
-                    glUniform2f(uloc("u_tshift1"),
-                                cmd.tex_shift[1][0], cmd.tex_shift[1][1]);
-                    glUniform1i(uloc("u_tex_filter"), cmd.tex_filter);
-                    glUniform1i(uloc("u_texf"), texf_);
-                    glUniform1i(uloc("u_tex_persp"),
-                                cmd.tex_persp ? 1 : 0);
+                    glUniform2f(u_.tshift0, cmd.tex_shift[0][0], cmd.tex_shift[0][1]);
+                    glUniform2f(u_.tshift1, cmd.tex_shift[1][0], cmd.tex_shift[1][1]);
+                    glUniform1i(u_.tex_filter, cmd.tex_filter);
+                    glUniform1i(u_.texf, texf_);
+                    glUniform1i(u_.tex_persp, cmd.tex_persp ? 1 : 0);
                 }
                 ++samp_draws_;
                 if (cmd.tex_filter == 0) {
@@ -5129,89 +5143,72 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
                 }
             }
 
-            // Scissor. The RDP's scissor rectangle is half-open like the rest of
-            // the RDP's rectangles (`FixedRect`, RT64 `rt64_common.cpp`): RT64
-            // rounds a scissor's lower-right corner up into a render rect and the
-            // render target's scissor is exclusive, so a scissor of
-            // `(0,0)-(319,239)` - what this game sets - covers pixels 0..318 by
-            // 0..238 and leaves the last column and row unwritten. GL's scissor is
-            // also `[x, x+w)`, so the stored pixel bounds are used as they are
-            // instead of adding one back.
             if (cmd.scissor_on) {
                 const int x = cmd.sx0;
                 const int y = target_height - cmd.sy1;
-                const int w = cmd.sx1 - cmd.sx0;
-                const int h = cmd.sy1 - cmd.sy0;
-                glEnable(GL_SCISSOR_TEST);
-                glScissor(x, y, std::max(w, 0), std::max(h, 0));
-            } else {
-                glDisable(GL_SCISSOR_TEST);
-            }
-
-            // Blend. RT64 uses dual-source blending with the factor in the
-            // secondary output (SRC1_ALPHA / INV_SRC1_ALPHA); the primary
-            // output's alpha carries the same value here, so plain
-            // SRC_ALPHA / ONE_MINUS_SRC_ALPHA is equivalent.
-            if (cmd.alpha_blend) {
-                glEnable(GL_BLEND);
-                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-            } else {
-                glDisable(GL_BLEND);
-            }
-
-            // Depth. RT64's pipeline flags (render/rt64_framebuffer_renderer.cpp
-            // :1729-1730) are `zCmp && !copy && zMode != ZMODE_DEC` for the test
-            // and `zUpd && !copy` for the write, with `LESS` as the function
-            // (render/rt64_raster_shader.cpp:317) and depth enabled whenever
-            // either flag is set - a write-only draw gets `ALWAYS` there
-            // (`depthFunction = c.zCmp ? LESS : ALWAYS`), which is what GL needs
-            // too, because GL writes no depth while GL_DEPTH_TEST is disabled.
-            // The canvas has no depth attachment (attrs.depth is off for the
-            // default framebuffer), so a draw that targets it never tests depth.
-            if (bound_fb != nullptr && bound_fb->depth_rb != 0) {
-                if (cmd.depth_test || cmd.depth_write) {
-                    glEnable(GL_DEPTH_TEST);
-                    glDepthFunc(cmd.depth_test ? GL_LESS : GL_ALWAYS);
-                    glDepthMask(cmd.depth_write ? GL_TRUE : GL_FALSE);
-                } else {
-                    glDisable(GL_DEPTH_TEST);
-                    glDepthMask(GL_FALSE);
+                const int w = std::max(cmd.sx1 - cmd.sx0, 0);
+                const int h = std::max(cmd.sy1 - cmd.sy0, 0);
+                if (sc_en != 1) {
+                    glEnable(GL_SCISSOR_TEST);
+                    sc_en = 1;
                 }
-            } else {
-                glDisable(GL_DEPTH_TEST);
-                glDepthMask(GL_FALSE);
+                if (x != sc_x || y != sc_y || w != sc_w || h != sc_h) {
+                    glScissor(x, y, w, h);
+                    sc_x = x;
+                    sc_y = y;
+                    sc_w = w;
+                    sc_h = h;
+                }
+            } else if (sc_en != 0) {
+                glDisable(GL_SCISSOR_TEST);
+                sc_en = 0;
             }
 
-            // Interleave pos/uv/shade/w/z into the vertex buffer.
-            float vbuf[6 * 10];
-            const int count = cmd.vertex_count;
-            for (int i = 0; i < count; ++i) {
-                vbuf[i * 10 + 0] = cmd.pos[i * 2 + 0];
-                vbuf[i * 10 + 1] = cmd.pos[i * 2 + 1];
-                vbuf[i * 10 + 2] = cmd.uv[i * 2 + 0];
-                vbuf[i * 10 + 3] = cmd.uv[i * 2 + 1];
-                vbuf[i * 10 + 4] = cmd.shade[i * 4 + 0];
-                vbuf[i * 10 + 5] = cmd.shade[i * 4 + 1];
-                vbuf[i * 10 + 6] = cmd.shade[i * 4 + 2];
-                vbuf[i * 10 + 7] = cmd.shade[i * 4 + 3];
-                vbuf[i * 10 + 8] = (cmd.w[i] > 0.0f) ? cmd.w[i] : 1.0f;
-                vbuf[i * 10 + 9] = cmd.z[i];
+            if (cmd.alpha_blend) {
+                if (bl_en != 1) {
+                    glEnable(GL_BLEND);
+                    bl_en = 1;
+                }
+                if (!bl_func_set) {
+                    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                    bl_func_set = true;
+                }
+            } else if (bl_en != 0) {
+                glDisable(GL_BLEND);
+                bl_en = 0;
             }
-            glBufferData(GL_ARRAY_BUFFER, count * 10 * sizeof(float), vbuf, GL_DYNAMIC_DRAW);
-            // Take the writeback reference for the rows this draw will cover
-            // before it runs, so the reference is RDRAM as the CPU left it and
-            // not as this draw's pixels would make it after a writeback. The
-            // rows come from the same viewport mapping the band update below
-            // uses. One reference per guest row, not one hash per image: the
-            // image's byte range can contain the next framebuffer.
+
+            const bool want_dp_en =
+                bound_fb != nullptr && bound_fb->depth_rb != 0 && (cmd.depth_test || cmd.depth_write);
+            const int want_dp_mask =
+                (want_dp_en && cmd.depth_write) ? 1 : 0;
+            if (want_dp_en) {
+                if (dp_en != 1) {
+                    glEnable(GL_DEPTH_TEST);
+                    dp_en = 1;
+                }
+                const GLenum want_func = cmd.depth_test ? GL_LESS : GL_ALWAYS;
+                if (dp_func != want_func) {
+                    glDepthFunc(want_func);
+                    dp_func = want_func;
+                }
+            } else if (dp_en != 0) {
+                glDisable(GL_DEPTH_TEST);
+                dp_en = 0;
+            }
+            if (dp_mask != want_dp_mask) {
+                glDepthMask(want_dp_mask != 0 ? GL_TRUE : GL_FALSE);
+                dp_mask = want_dp_mask;
+            }
+
+            int wy_lo = 1 << 30, wy_hi = -1;
+            int row_vh = 0, row_y_off = 0;
             if (bound_fb != nullptr) {
-                const int vh = std::clamp(static_cast<int>(cmd.fb_height_px), 1,
-                                          bound_fb->height);
-                const int y_off = bound_fb->height - vh;
-                int wy_lo = 1 << 30, wy_hi = -1;
+                row_vh = std::clamp(static_cast<int>(cmd.fb_height_px), 1, bound_fb->height);
+                row_y_off = bound_fb->height - row_vh;
                 for (int i = 0; i < count; ++i) {
-                    const int wy = y_off + static_cast<int>(
-                        (cmd.pos[i * 2 + 1] + 1.0f) * 0.5f * static_cast<float>(vh));
+                    const int wy = row_y_off + static_cast<int>(
+                        (cmd.pos[i * 2 + 1] + 1.0f) * 0.5f * static_cast<float>(row_vh));
                     wy_lo = std::min(wy_lo, wy);
                     wy_hi = std::max(wy_hi, wy);
                 }
@@ -5221,7 +5218,7 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
                                        bound_fb->height - 1 - wy_lo);
                 }
             }
-            glDrawArrays(GL_TRIANGLES, 0, count);
+            glDrawArrays(GL_TRIANGLES, draw_first, count);
             if (cmd.depth_probe) {
                 note_depth_probe(cmd, bound_fb);
             }
@@ -5275,45 +5272,21 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
                         bound_fb->exact_rects.push_back(r);
                     }
                 }
-                // The rows this draw actually covered, in the same window space
-                // the viewport above maps the NDC into. Using the target's own
-                // height here instead is wrong whenever the colour image is
-                // taller than the draw's screen (a 320x240 image in the 320x476
-                // target the title grew): the NDC spans -1..1 over 240 rows, but
-                // `(pos+1)/2 * 476` marks the whole 476-row target as drawn. The
-                // writeback then copied 476 rows from a 240-row image, over the
-                // next framebuffer's first 236 rows, which made that image's
-                // RDRAM hash stale and refused every later writeback of it (the
-                // scene-0x0D njpeg backdrop's first pass came out black).
-                const int row_vh = std::clamp(static_cast<int>(cmd.fb_height_px), 1,
-                                              bound_fb->height);
-                const int row_y_off = bound_fb->height - row_vh;
-                for (int i = 0; i < count; ++i) {
-                    const int wy = row_y_off +
-                                   static_cast<int>((cmd.pos[i * 2 + 1] + 1.0f) * 0.5f *
-                                                    static_cast<float>(row_vh));
-                    // A vertex on the screen's outermost row is a draw one pixel
-                    // taller than the row count the screen was sized for. The
-                    // writeback copies every row the draw touched, so a draw that
-                    // reaches past the guest's colour image writes into whatever
-                    // follows it in RDRAM. That is how the 640x480 publisher
-                    // stills corrupted the next heap block (session 142), and it
-                    // is invisible without this line. Bounded: only targets
-                    // taller than 300 rows, 24 lines.
-                    if (bound_fb->height > 300 && (wy <= 0 || wy >= row_y_off + row_vh - 1)) {
+                if (wy_hi >= wy_lo) {
+                    if (bound_fb->height > 300 && (wy_lo <= 0 || wy_hi >= row_y_off + row_vh - 1)) {
                         static int edge_logged = 0;
                         if (edge_logged < 24) {
                             ++edge_logged;
                             OGRE_MILESTONE("GFX-EDGE",
                                            "draw kind=%d row=%d target=%dx%d fb=0x%06X siz=%u "
                                            "viewport=%d+%d vertices=%d first=(%.3f,%.3f)",
-                                           cmd.kind, wy, bound_fb->width, bound_fb->height,
-                                           cmd.fb_address, (unsigned)cmd.fb_siz, row_y_off,
-                                           row_vh, count, cmd.pos[0], cmd.pos[1]);
+                                           cmd.kind, wy_lo <= 0 ? wy_lo : wy_hi, bound_fb->width,
+                                           bound_fb->height, cmd.fb_address, (unsigned)cmd.fb_siz,
+                                           row_y_off, row_vh, count, cmd.pos[0], cmd.pos[1]);
                         }
                     }
-                    bound_fb->min_row = std::min(bound_fb->min_row, std::max(wy, 0));
-                    bound_fb->max_row = std::max(bound_fb->max_row, std::min(wy, bound_fb->height - 1));
+                    bound_fb->min_row = std::min(bound_fb->min_row, std::max(wy_lo, 0));
+                    bound_fb->max_row = std::max(bound_fb->max_row, std::min(wy_hi, bound_fb->height - 1));
                 }
                 bound_fb->last_write_seq = ++framebuffer_write_seq_;
                 // RT64 `FramebufferPair::addGameCall` counts the G_CD mode of
@@ -5928,7 +5901,27 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
     int texf_ = 2;
     GLuint program_ = 0;
     GLuint vao_ = 0, vbo_ = 0;
-    GLuint white_tex_ = 0;   // 1x1 RGBA white, bound for unloaded texture units
+    GLuint white_tex_ = 0;
+    std::vector<float> batch_vbuf_;
+    struct UniformLocs {
+        GLint ca0 = -1, cb0 = -1, cc0 = -1, cd0 = -1;
+        GLint aa0 = -1, ab0 = -1, ac0 = -1, ad0 = -1;
+        GLint ca1 = -1, cb1 = -1, cc1 = -1, cd1 = -1;
+        GLint aa1 = -1, ab1 = -1, ac1 = -1, ad1 = -1;
+        GLint cycle = -1, debug_mode = -1, show_alpha = -1, persp = -1;
+        GLint force_blend = -1, blend_approx = -1, combiner_cycles = -1;
+        GLint ac = -1, dither_frame = -1, dither_instance = -1;
+        GLint cvg_x_alpha = -1, cvg_dst = -1, alpha_blend = -1, cvg_range = -1;
+        GLint bp0 = -1, bm0 = -1, ba0 = -1, bb0 = -1;
+        GLint bp1 = -1, bm1 = -1, ba1 = -1, bb1 = -1;
+        GLint prim = -1, env = -1, fog_color = -1, blend_color = -1;
+        GLint k4 = -1, k5 = -1, key_center = -1, key_scale = -1, zclip = -1;
+        GLint tex0 = -1, tex1 = -1;
+        GLint tsize0 = -1, tsize1 = -1, torig0 = -1, torig1 = -1;
+        GLint tcm0 = -1, tcm1 = -1, tmask0 = -1, tmask1 = -1;
+        GLint twin0 = -1, twin1 = -1, tshift0 = -1, tshift1 = -1;
+        GLint tex_filter = -1, texf = -1, tex_persp = -1;
+    } u_{};
     // Per-draw uniform locations, resolved once after the program links. A
     // glGetUniformLocation per uniform per draw dominated the mission and
     // tutorial field's frame time: the mission measured 16.8 fps and the
@@ -6442,7 +6435,35 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
         }
         glDeleteShader(vs);
         glDeleteShader(fs);
-        uniform_cache_.clear();   // a new program invalidates every location
+        uniform_cache_.clear();
+        u_.ca0 = uloc("u_ca0"); u_.cb0 = uloc("u_cb0"); u_.cc0 = uloc("u_cc0"); u_.cd0 = uloc("u_cd0");
+        u_.aa0 = uloc("u_aa0"); u_.ab0 = uloc("u_ab0"); u_.ac0 = uloc("u_ac0"); u_.ad0 = uloc("u_ad0");
+        u_.ca1 = uloc("u_ca1"); u_.cb1 = uloc("u_cb1"); u_.cc1 = uloc("u_cc1"); u_.cd1 = uloc("u_cd1");
+        u_.aa1 = uloc("u_aa1"); u_.ab1 = uloc("u_ab1"); u_.ac1 = uloc("u_ac1"); u_.ad1 = uloc("u_ad1");
+        u_.cycle = uloc("u_cycle"); u_.debug_mode = uloc("u_debug_mode");
+        u_.show_alpha = uloc("u_show_alpha"); u_.persp = uloc("u_persp");
+        u_.force_blend = uloc("u_force_blend"); u_.blend_approx = uloc("u_blend_approx");
+        u_.combiner_cycles = uloc("u_combiner_cycles");
+        u_.ac = uloc("u_ac"); u_.dither_frame = uloc("u_dither_frame");
+        u_.dither_instance = uloc("u_dither_instance");
+        u_.cvg_x_alpha = uloc("u_cvg_x_alpha"); u_.cvg_dst = uloc("u_cvg_dst");
+        u_.alpha_blend = uloc("u_alpha_blend"); u_.cvg_range = uloc("u_cvg_range");
+        u_.bp0 = uloc("u_bp0"); u_.bm0 = uloc("u_bm0"); u_.ba0 = uloc("u_ba0"); u_.bb0 = uloc("u_bb0");
+        u_.bp1 = uloc("u_bp1"); u_.bm1 = uloc("u_bm1"); u_.ba1 = uloc("u_ba1"); u_.bb1 = uloc("u_bb1");
+        u_.prim = uloc("u_prim"); u_.env = uloc("u_env");
+        u_.fog_color = uloc("u_fog_color"); u_.blend_color = uloc("u_blend_color");
+        u_.k4 = uloc("u_k4"); u_.k5 = uloc("u_k5");
+        u_.key_center = uloc("u_key_center"); u_.key_scale = uloc("u_key_scale");
+        u_.zclip = uloc("u_zclip");
+        u_.tex0 = uloc("u_tex0"); u_.tex1 = uloc("u_tex1");
+        u_.tsize0 = uloc("u_tsize0"); u_.tsize1 = uloc("u_tsize1");
+        u_.torig0 = uloc("u_torig0"); u_.torig1 = uloc("u_torig1");
+        u_.tcm0 = uloc("u_tcm0"); u_.tcm1 = uloc("u_tcm1");
+        u_.tmask0 = uloc("u_tmask0"); u_.tmask1 = uloc("u_tmask1");
+        u_.twin0 = uloc("u_twin0"); u_.twin1 = uloc("u_twin1");
+        u_.tshift0 = uloc("u_tshift0"); u_.tshift1 = uloc("u_tshift1");
+        u_.tex_filter = uloc("u_tex_filter"); u_.texf = uloc("u_texf");
+        u_.tex_persp = uloc("u_tex_persp");
 
         glGenVertexArrays(1, &vao_);
         glGenBuffers(1, &vbo_);
@@ -10528,6 +10549,18 @@ const char* ogre_gfx_stats() {
                  ogre::g_active_renderer != nullptr ? ogre::g_active_renderer->texture_decode_hits() : 0u);
     }
     return buf;
+}
+
+uint32_t ogre_gfx_tasks() {
+    return ogre::g_stats_tasks.load(std::memory_order_relaxed);
+}
+
+uint32_t ogre_gfx_rect_draws() {
+    return ogre::g_stats_rects.load(std::memory_order_relaxed);
+}
+
+int ogre_gfx_is_active() {
+    return ogre::g_active_renderer != nullptr ? 1 : 0;
 }
 
 // Drains the queued draw/texture commands and issues the GL calls. Called

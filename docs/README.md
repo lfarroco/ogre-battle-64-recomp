@@ -71,6 +71,7 @@ line when it has one, and otherwise its first paragraph.
 <!-- BEGIN GENERATED: handoff-index -->
 | Session | Date | Handoff | Summary |
 |---|---|---|---|
+| 219 | 2026-12-07 | [219](HANDOFF-2026-12-07-session219.md) | Session 219 handoff — WebGL2 flush optimization and browser shell cleanup. `reference_era_rows` in `app/src/web_renderer.cpp` now deduplicates per-row `XXH3_64bits` hashes once. |
 | 218 | 2026-11-23 | [218](HANDOFF-2026-11-23-session218.md) | Session 218 handoff — two crash items close as local-run faults. Open work 2 (the SIGBUS after a lost battle) and open work 5 (the teardown crash after the DMA census dump). |
 | 217 | 2026-11-23 | [217](HANDOFF-2026-11-23-session217.md) | Session 217 handoff — the documentation gets a reference layer, a 170-row address registry and generated indexes. A wiki was rejected because it is a separate repository. |
 | 216 | 2026-11-23 | [216](HANDOFF-2026-11-23-session216.md) | Session 216 handoff — the browser build runs the four bundled code mods. A wasm build cannot load a code mod. |

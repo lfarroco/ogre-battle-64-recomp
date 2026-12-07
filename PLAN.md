@@ -1148,6 +1148,27 @@ The game runs end to end. A build boots the publisher stills, the title, the New
 Game opening, the map, missions and battles, the tutorial, the shop, the
 Organize Screen, the credits, the ending and the attract loop.
 
+- **WebGL2 flush optimization and browser shell cleanup (session 219).**
+  `reference_era_rows` in `app/src/web_renderer.cpp` now tracks
+  `GlFramebuffer::era_row_seq` against `fb_batch_seq_` and hashes each touched
+  guest row at most once per flush instead of once per draw. `flush_commands`
+  tracks viewport, scissor, blend, depth and texture-unit bindings per flush,
+  sets `u_tex0`/`u_tex1` once per flush, batches each flush's vertices into one
+  `glBufferData` call (`batch_vbuf_`), and reads pre-cached uniform locations
+  (`UniformLocs`) without map lookups. `app/src/web_renderer.cpp` exports
+  `ogre_gfx_tasks`, `ogre_gfx_rect_draws`, and `ogre_gfx_is_active`
+  (`app/CMakeLists.txt`), and `app/web/web.js` uses them in `updateGfxStatus`
+  and `watchBootStall` instead of parsing `#gfxstats` with regular expressions.
+  `app/web/web.js` tracks and clears the `tapMask` release timeout handle
+  (`tapReleaseTimer`) in both tap schedules. Measured on `mission-briefing`
+  (scene `0x0003`): `ogre_gfx_flush` mean fell from `6.80/12.71/15.03/13.44 ms`
+  to `1.03/2.00/3.53/3.69 ms` across 1x/2x/4x/8x, `rAF` p95 and max held at
+  `16.67 ms` across all four speeds, 8x display-list throughput rose from
+  `38.9/s` to `119.3/s`, and 8x main-thread idle rose from `27.7%` to `68.4%`.
+  `title` and `mission-briefing` match baseline with `OGRE_GL_CHECK=1` (0 GL
+  errors) and `make web-dist` builds clean. See
+  `docs/HANDOFF-2026-12-07-session219.md`.
+
 - **Two crash items close as local-run faults (session 218).** Open work 2 (the
   SIGBUS after a lost battle) and 5 (the teardown crash after the DMA census)
   were both produced by local runs. The developer reports no crash report from a
@@ -2842,19 +2863,21 @@ holds the evidence.
     is not deterministic. See `docs/HANDOFF-2026-10-26-session201.md`, `-199.md`
     and `-198.md`.
 
-23. **Browser GAME SPEED 2x/4x holds (session 208); 8x and the remaining flush
-    cost are open.** The main-thread flush no longer holds the renderer mutex
-    across its GL batch, and it skips the per-draw uniform block when a draw's
-    values equal the previous draw's. 2x and 4x now reach 120 and 234.5-240.7 guest
-    frames/s with the page's requestAnimationFrame cadence at 16.67 ms (95th
-    percentile); 8x reaches 414.8 of 480. The next candidates are the per-draw GL
-    state calls (`glViewport`/`glScissor`/`glEnable`/`glDisable` are issued once
-    per draw: about 90 000 viewport and scissor calls and 271 000
-    enable/disable calls per second at 4x) and `reference_era_rows`, which
-    XXH3-hashes every guest row each draw covers. `ogre_gfx_flush` also still runs
-    twice per 16 ms timer tick (the interval callback and `updateGfxStatus`); the
-    second call is redundant now that the flush is cheap. See
-    `docs/HANDOFF-2026-11-01-session208.md`.
+23. **Closed (session 219): browser WebGL2 flush overhead and GAME SPEED 1x–8x
+    pacing.** Session 208 released the flush mutex and added `draw_uniform_key`
+    caching, leaving per-draw GL state resets, per-draw `reference_era_rows`
+    hashing, and `updateGfxStatus`'s fallback `ogre_gfx_flush` call. Session 219
+    added per-batch row deduplication (`era_row_seq`), per-flush GL state and
+    texture-unit tracking, single-`glBufferData` vertex batching (`batch_vbuf_`),
+    direct uniform location caching (`UniformLocs`), and lock-free structured
+    stats exports (`ogre_gfx_tasks`, `ogre_gfx_rect_draws`,
+    `ogre_gfx_is_active`). Measured on `mission-briefing` (scene `0x0003`):
+    1x/2x/4x/8x hold `59.9/119.7/240.1/479.2` guest frames/s with `rAF` p95 and
+    max at `16.67 ms`, `ogre_gfx_flush` mean drops from
+    `6.80/12.71/15.03/13.44 ms` to `1.03/2.00/3.53/3.69 ms`, and 8x main-thread
+    idle rises from `27.7%` to `68.4%`. See
+    `docs/HANDOFF-2026-11-01-session208.md` and
+    `docs/HANDOFF-2026-12-07-session219.md`.
 
 24. **Browser public release (session 209).** The page now carries the
     experimental notice and exports the battery. The Pages workflow and the

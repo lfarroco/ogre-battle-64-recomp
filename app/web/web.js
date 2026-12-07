@@ -1601,6 +1601,24 @@
   };
   var TAP_PRESS_MS = 150;
   var tapMask = 0;
+  var tapReleaseTimer = 0;
+
+  function clearTapMask() {
+    if (tapReleaseTimer) {
+      window.clearTimeout(tapReleaseTimer);
+      tapReleaseTimer = 0;
+    }
+    tapMask = 0;
+  }
+
+  function pulseTapMask(mask) {
+    clearTapMask();
+    tapMask = mask;
+    tapReleaseTimer = window.setTimeout(function () {
+      tapReleaseTimer = 0;
+      tapMask = 0;
+    }, TAP_PRESS_MS);
+  }
 
   // The scene table `OGRE_SCENE`/`OGRE_TAP_SCENE_BUTTON` names resolve through,
   // mirrored from `kScenes` in app/src/bank_overlays.cpp. A hex id works for
@@ -1671,7 +1689,7 @@
     var timer = window.setInterval(function () {
       if (max > 0 && slot >= max) {
         window.clearInterval(timer);
-        tapMask = 0;
+        clearTapMask();
         log("[web:input] tap schedule done after " + slot + " presses");
         return;
       }
@@ -1682,10 +1700,7 @@
         log("[web:input] OGRE_TAP_BUTTON: unrecognised button '" + name + "'; using start");
         mask = BTN.START;
       }
-      tapMask = mask;
-      window.setTimeout(function () {
-        tapMask = 0;
-      }, TAP_PRESS_MS);
+      pulseTapMask(mask);
     }, ms);
   }
 
@@ -1762,14 +1777,11 @@
           continue;
         }
         item.used++;
-        tapMask = item.mask;
+        pulseTapMask(item.mask);
         log("[web:input] automation scene tap " + item.used +
             (item.count >= 0 ? "/" + item.count : "") +
             " scene=0x" + ("000" + activeSceneId.toString(16)).slice(-4) +
             " buttons=" + item.label);
-        window.setTimeout(function () {
-          tapMask = 0;
-        }, TAP_PRESS_MS);
         break;
       }
       // Every entry with a count has spent its presses: stop the timer, the same
@@ -1779,7 +1791,7 @@
       });
       if (!live) {
         window.clearInterval(timer);
-        tapMask = 0;
+        clearTapMask();
         log("[web:input] scene tap schedule done");
       }
     }, ms);
@@ -2428,38 +2440,51 @@
   // Derived from existing exports (ogre_gfx_flush returns 1 once the renderer
   // object exists; #gfxstats carries the workload snapshot).
   var lastGfxStatusLine = "";
-  var lastGfxStatsText = null;
+  var lastGfxStatusKey = "";
   var bootStallLogged = false;
 
-  function updateGfxStatus(rendererUpKnown) {
-    if (gfxStatus.getAttribute("data-done") !== "1") {
-      return;  // context not created yet; keep the "waiting" text
-    }
-    var stats = gfxStats.textContent || "";
-    if (rendererUpKnown !== undefined && stats === lastGfxStatsText && lastGfxStatusLine !== "") {
-      return;
-    }
-    lastGfxStatsText = stats;
+  function readStructuredGfxStats(rendererUpKnown) {
     var rendererUp = false;
     if (rendererUpKnown !== undefined) {
       rendererUp = !!rendererUpKnown;
-    } else {
+    } else if (moduleReady() && typeof Module._ogre_gfx_is_active === "function") {
       try {
-        rendererUp = typeof Module._ogre_gfx_flush === "function" && Module._ogre_gfx_flush() !== 0;
+        rendererUp = Module._ogre_gfx_is_active() !== 0;
       } catch (e) {
         rendererUp = false;
       }
     }
-    var tasks = 0, hasDraws = false;
-    var m = /tasks=(\d+)/.exec(stats);
-    if (m) {
-      tasks = parseInt(m[1], 10);
+    var tasks = 0;
+    var rects = 0;
+    if (moduleReady()) {
+      try {
+        if (typeof Module._ogre_gfx_tasks === "function") {
+          tasks = Module._ogre_gfx_tasks() >>> 0;
+        }
+        if (typeof Module._ogre_gfx_rect_draws === "function") {
+          rects = Module._ogre_gfx_rect_draws() >>> 0;
+        }
+      } catch (e) {
+        tasks = 0;
+        rects = 0;
+      }
     }
-    var f = /fillrect=(\d+)/.exec(stats);
-    var t = /texrect=(\d+)/.exec(stats);
-    if (f || t) {
-      hasDraws = (f ? parseInt(f[1], 10) : 0) + (t ? parseInt(t[1], 10) : 0) > 0;
+    return { rendererUp: rendererUp, tasks: tasks, hasDraws: rects > 0 };
+  }
+
+  function updateGfxStatus(rendererUpKnown) {
+    if (gfxStatus.getAttribute("data-done") !== "1") {
+      return;
     }
+    var st = readStructuredGfxStats(rendererUpKnown);
+    var key = (st.rendererUp ? "1:" : "0:") + st.tasks + (st.hasDraws ? ":1" : ":0");
+    if (key === lastGfxStatusKey && lastGfxStatusLine !== "") {
+      return;
+    }
+    lastGfxStatusKey = key;
+    var rendererUp = st.rendererUp;
+    var tasks = st.tasks;
+    var hasDraws = st.hasDraws;
     var line;
     if (!rendererUp) {
       line = "graphics: WebGL2 context ready (320x240) - renderer not active yet (boot still starting)";
@@ -2496,9 +2521,7 @@
       if (bootStallLogged || !bootStartTime || Date.now() - bootStartTime < 15000) {
         return;
       }
-      var stats = gfxStats.textContent || "";
-      var m = /tasks=(\d+)/.exec(stats);
-      var tasks = m ? parseInt(m[1], 10) : 0;
+      var tasks = readStructuredGfxStats().tasks;
       if (tasks <= 1) {
         bootStallLogged = true;
         uiSetPhase("stalled", "Still loading");
