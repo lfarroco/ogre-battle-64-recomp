@@ -28,7 +28,7 @@ Game data is a 40 MB Ogre Battle 64 (USA, Rev A) dump in `.z64`, `.n64` or
 
 ## AI disclosure
 
-The port is largely written by DeepSeek models, as an experiment in agent-driven
+The port is largely written by AI models, as an experiment in agent-driven
 recompilation.
 
 ## Status

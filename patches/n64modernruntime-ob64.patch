@@ -406,7 +406,7 @@ index 04b67e3..a174266 100644
          auto storage_json = config_json.find("storage");
          if (storage_json == config_json.end()) {
 diff --git a/librecomp/src/mods.cpp b/librecomp/src/mods.cpp
-index 0f7de83..43f2ad9 100644
+index 0f7de83..06e628a 100644
 --- a/librecomp/src/mods.cpp
 +++ b/librecomp/src/mods.cpp
 @@ -74,6 +74,10 @@ bool get_to_vec(const nlohmann::json& val, std::vector<T2>& out) {
@@ -624,15 +624,15 @@ index 0f7de83..43f2ad9 100644
 +            // of 23). `populate_reference_symbols` resolves the regenerated calls
 +            // by that lookup, so translate here. Special sections (import, event,
 +            // absolute) have no code section and are left as they are.
+             reloc_out.type = static_cast<N64Recomp::RelocType>(reloc_in.type);
 +            uint16_t translated_section = reloc_in.target_section;
 +            uint16_t code_section_index = 0;
 +            const bool has_code_section =
 +                recomp::overlays::get_code_section_index_from_section_index(reloc_in.target_section, code_section_index);
-+            if (has_code_section) {
++            if (has_code_section && reloc_out.type == N64Recomp::RelocType::R_MIPS_26) {
 +                translated_section = code_section_index;
 +            }
 +            reloc_out.target_section = translated_section;
-             reloc_out.type = static_cast<N64Recomp::RelocType>(reloc_in.type);
              reloc_out.reference_symbol = true;
 +
 +            // A HI16/LO16 relocation against a section that holds no code is a

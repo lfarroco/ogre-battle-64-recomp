@@ -1148,6 +1148,23 @@ The game runs end to end. A build boots the publisher stills, the title, the New
 Game opening, the map, missions and battles, the tutorial, the shop, the
 Organize Screen, the credits, the ending and the attract loop.
 
+- **Item Randomizer save-load SIGBUS fixed and open-work backlog documented (session 220).**
+  `context_from_regenerated_list` (`tools/N64ModernRuntime/librecomp/src/mods.cpp`)
+  translated every code-section relocation's `target_section` from its ELF
+  section index (`6` for `.main`) to its `code_sections` table index (`1`).
+  `populate_reference_symbols` needs `code_section_index` only for `R_MIPS_26`
+  function calls, while `LiveGenerator` indexes `section_addresses` by ELF
+  section index for `R_MIPS_HI16`/`R_MIPS_LO16`. Translating `HI16`/`LO16` made
+  live-recompiled `func_800749C0` read `section_addresses[1]` (`0`) instead of
+  `section_addresses[6]` (`0x80070C60`), turning `RELOC_HI16/LO16(6, 0x375F0)`
+  at `0x80074A68`/`0x80074A70` into `rdram + 0x800375F0` (`SIGBUS`).
+  Restricting the translation to `R_MIPS_26` fixes the crash;
+  `patches/n64modernruntime-ob64.patch` is updated (`make patch-check` passes),
+  and `build-null` loads slot 0 (`0x0012 -> 0x0005`, `EXIT=0`) with
+  `ogre_item_randomizer` alone and with all four bundled mods enabled. Active
+  open items are collected in `docs/BACKLOG.md`. See
+  `docs/HANDOFF-2026-12-07-session220.md`.
+
 - **WebGL2 flush optimization and browser shell cleanup (session 219).**
   `reference_era_rows` in `app/src/web_renderer.cpp` now tracks
   `GlFramebuffer::era_row_seq` against `fb_batch_seq_` and hashes each touched
@@ -2721,25 +2738,18 @@ holds the evidence.
       a hook-section registry kept out of `sections_info`, and `rom_size` on
       `BankFunctionEntry`. A hook on `func_8016B774` is known to crash the save
       load, so the re-prime signal must avoid the save path.
-    * **Loading a save crashes with the mod enabled (session 213, developer
-      report).** The developer's battery `build-app/saves/ogrebattle64-us-rev1.bin`
-      (2 valid slots) SIGBUSes when the Load Game screen applies a slot:
-      `signal: SIGBUS`, `n64 thread: 4`, fault address `rdram + 0x800375F0`,
-      empty call chain. The same battery and settings load to scene `0x05`
-      without the crash when the randomizer is unticked, and the crash still
-      reproduces with session 213's cross-bank dispatch removed and the whole
-      game recompiled, so it is the mod's path. Under lldb the fault is
-      `movslq (%rbx,%rax)` with index `0x375F0`, in an `rwx` region outside the
-      app image (the mod's loaded code), called from the Load Game update
-      `func_80178430`; the randomizer replaces the save-field reader
-      `func_800749C0` to hook it. Opening the Load Game screen alone does not
-      crash; pressing A to apply the slot does. A rebuild of the mod with the
-      current toolchain (`build/mods/item-randomizer.nrm`, 5977 bytes) crashes
-      the same way. Workaround: untick the mod in MODS before loading.
-      Reproduction: `OGRE_MOD_TEST=1 OGRE_SAVE=<battery> OGRE_SCENE=title
-      OGRE_TAP_MS=1000 OGRE_TAP_SCENE_BUTTON="title:start:6,0x12:a:6"`. The fault
-      address is the same `rdram + 0x800375F0` shape as item 17's tutorial
-      reports, which were never A/B'd with the mod off.
+    * **Loading a save crashes with the mod enabled: closed (session 220).**
+      `context_from_regenerated_list` (`tools/N64ModernRuntime/librecomp/src/mods.cpp`)
+      translated `target_section` from ELF section index (`6` for `.main`) to
+      `code_section_index` (`1`) for all code-section relocations, including
+      `R_MIPS_HI16`/`R_MIPS_LO16`. `LiveGenerator` indexes `section_addresses`
+      by ELF section index (`section_addresses[1] == 0`), turning
+      `func_800749C0`'s `RELOC_HI16/LO16(6, 0x375F0)` at `0x80074A68`/`0x80074A70`
+      into `rdram + 0x800375F0`. Restricting the `code_section_index`
+      translation to `R_MIPS_26` fixes the crash (`patches/n64modernruntime-ob64.patch`).
+      Verified on `build-null`: slot-0 load goes `0x0012 -> 0x0005` with `EXIT=0`
+      with `ogre_item_randomizer` alone and with all four bundled mods enabled.
+      See `docs/HANDOFF-2026-12-07-session220.md`.
     See `docs/HANDOFF-2026-10-03-session123.md`.
 17. **The Tutorial (scene `0x17`) crashes on entry with a SIGBUS; the Item
     Randomizer is in no frame of it.** Four macOS crash reports on 2026-10-03 (16:59:21,

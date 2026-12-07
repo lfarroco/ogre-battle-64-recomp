@@ -46,6 +46,7 @@ Technical documentation for the Ogre Battle 64 (USA, Rev A) PC port project.
 <!-- BEGIN GENERATED: docs-other -->
 | Document | What it covers |
 |---|---|
+| [Open Work Backlog](BACKLOG.md) | Active work items extracted from PLAN.md and the session 217–219 handoffs so future sessions can pick a task without scanning the full open-work history. Each item links to its source section and evidence. |
 | [Developing](DEVELOPING.md) | Build instructions for the PC port from a fresh clone. The full reference, with every `OGRE_` knob and the diagnostics toolkit, is guides/app-build.md. |
 | [Distribution](DISTRIBUTION.md) | The package is one executable with SDL2 linked statically. `make dist` fetches and builds a pinned SDL2 once, because Homebrew's `sdl2` is the SDL3-based compatibility shim and has no static library. |
 | [Libultra bridging (completed)](LIBULTRA-BRIDGING.md) | Status: completed (sessions 3-6, 2026-08-24/25). The game boots and runs with the runtime's native services. This document is kept for the identification method, the seed table and the staged plan that got there; the current state of the port is `PLAN.md`, and the standing rules are `AGENTS.md`. |
@@ -71,6 +72,7 @@ line when it has one, and otherwise its first paragraph.
 <!-- BEGIN GENERATED: handoff-index -->
 | Session | Date | Handoff | Summary |
 |---|---|---|---|
+| 220 | 2026-12-07 | [220](HANDOFF-2026-12-07-session220.md) | Session 220 handoff — Item Randomizer save-load SIGBUS fixed and open-work backlog documented. `context_from_regenerated_list` in. |
 | 219 | 2026-12-07 | [219](HANDOFF-2026-12-07-session219.md) | Session 219 handoff — WebGL2 flush optimization and browser shell cleanup. `reference_era_rows` in `app/src/web_renderer.cpp` now deduplicates per-row `XXH3_64bits` hashes once. |
 | 218 | 2026-11-23 | [218](HANDOFF-2026-11-23-session218.md) | Session 218 handoff — two crash items close as local-run faults. Open work 2 (the SIGBUS after a lost battle) and open work 5 (the teardown crash after the DMA census dump). |
 | 217 | 2026-11-23 | [217](HANDOFF-2026-11-23-session217.md) | Session 217 handoff — the documentation gets a reference layer, a 170-row address registry and generated indexes. A wiki was rejected because it is a separate repository. |
