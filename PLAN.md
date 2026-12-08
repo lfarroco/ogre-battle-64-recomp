@@ -1781,17 +1781,18 @@ holds the evidence.
    the write that corrupts the record list comes from another resident function.
    `probe96` is reverted; its recipe is in the handoff's §1. See
    `docs/HANDOFF-2026-09-21-session96.md` §1.
-3. **Title sprite green border, a regression.** A transparent sprite composites
-   opaquely for 1-3 presents on a type's first appearance, and the sprite's colour
-   texture border shows as exactly `(0,132,0)`. The mask and the combiner are
-   byte-exact; the failing draw reaches the `M == PM_FRAMEBUFFER_COLOR` arm with
-   `forceBlend` set and returns `finalAlpha = 1` instead of the combiner alpha
-   (`rt64_blender.h`). The defect is present in every source state buildable on
-   this machine, including RT64 at the 2026-09-17 commit `52f7160`, so no RT64
-   change since then causes it and none fixes it. The next instrument is in the
-   shader at the tagged draws: log `otherMode.forceBlend()`, `cycleType()`,
-   `combinerCycles` and `blenderInputs()` and compare them with the CPU's values
-   for the same `omL`. See `docs/HANDOFF-2026-09-21-session96.md` §2-§3.
+3. **Title sprite green border, a regression. Fixed in session 221.** The defect
+   occurred only in the Metal ubershader (`RasterPSDynamic`) during the 1–3
+   presents before the specialized shader (`RasterPSSpecConstant`) finished
+   compiling: on the AMD Radeon Pro 560X Metal backend, `Blender::run`'s
+   multi-return `do { ... break; } while(false)` wrapper miscompiled on
+   `G_CYC_1CYCLE` + `FORCE_BL` + `0x0050` draws and returned `finalAlpha = 1.0`.
+   Rewriting `Blender::run` in `tools/RT64/src/shared/rt64_blender.h` as a
+   single-return function with one `[loop]` over `combinerCycles` and branchless
+   selectors eliminates the wrapper (`0` `(0,132,0)` pixels across all title and
+   boot frames under `OGRE_UBER_ONLY=1`). `patches/rt64-ob64.patch` updated.
+   See `docs/HANDOFF-2026-12-07-session221.md` and
+   `docs/HANDOFF-2026-09-21-session96.md` §2-§3.
 4. **Credits screen (scene `0x11`) artifacts, and three latent leak-shaped
    `jal`s.** The screen plays; its backgrounds carry artifacts, and three `jal`s
    are emitted in the call-plus-early-`return` shape that leaks the frame-pump

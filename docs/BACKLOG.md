@@ -10,14 +10,10 @@ No active deterministic crashes remain. `PLAN.md` item 16 (Item Randomizer save-
 
 ## 2. Native Rendering & Fidelity
 
-### Title sprite green border regression (`PLAN.md` item 3)
-- **Symptom:** A transparent sprite composites opaquely for 1–3 presents on a type's first appearance, showing a `(0,132,0)` border.
-- **Lead:** The failing draw reaches `M == PM_FRAMEBUFFER_COLOR` with `forceBlend` set and returns `finalAlpha = 1` instead of the combiner alpha (`rt64_blender.h`). Present across all buildable RT64 states back to `52f7160`.
-- **Next step:** Log `otherMode.forceBlend()`, `cycleType()`, `combinerCycles`, and `blenderInputs()` in the shader at the tagged draws and compare with the CPU's values for the same `omL`.
-- **Evidence:** [HANDOFF-2026-09-21-session96.md](HANDOFF-2026-09-21-session96.md) §2–§3.
+`PLAN.md` item 3 (title sprite green border regression) was fixed in session 221 ([HANDOFF-2026-12-07-session221.md](HANDOFF-2026-12-07-session221.md)) by removing the early-return `do { ... break; } while(false)` control flow in `tools/RT64/src/shared/rt64_blender.h` that the AMD Metal compiler miscompiled in `RasterPSDynamic`.
 
-### Credits screen (`0x11`) artifacts and three leak-shaped `jal`s (`PLAN.md` item 4)
-- **Symptom:** The credits screen plays, but its backgrounds carry artifacts. Three `jal` sites emit the call-plus-early-`return` shape that leaks the frame-pump stack if reached.
+### Credits screen (`0x11`) background artifacts (`PLAN.md` item 4)
+- **Symptom:** The credits screen plays, but its backgrounds carry artifacts. (The three latent leak-shaped `jal` sites from session 86 — `0x8019D67C`, `0x801AB740`, `0x801AB76C` — are already dispatched via `LOOKUP_FUNC`, with `0` leak-shaped `jal` sites remaining in `RecompiledFuncs/`.)
 - **Evidence:** [HANDOFF-2026-09-19-session86.md](HANDOFF-2026-09-19-session86.md) §5, [HANDOFF-2026-09-19-session85.md](HANDOFF-2026-09-19-session85.md) §8.
 
 ### RESOLUTION and MSAA visual artifacts (`PLAN.md` item 14)

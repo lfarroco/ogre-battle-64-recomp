@@ -2569,3 +2569,299 @@ index 1ceb2ce..2f1f3a7 100644
      }
  #endif
  
+diff --git a/src/shared/rt64_blender.h b/src/shared/rt64_blender.h
+index a88c431..6662932 100644
+--- a/src/shared/rt64_blender.h
++++ b/src/shared/rt64_blender.h
+@@ -44,15 +44,7 @@ namespace interop {
+ 
+         static uint combineCycleCount(const OtherMode otherMode) {
+             const uint cycleType = otherMode.cycleType();
+-            if (cycleType == G_CYC_2CYCLE) {
+-                return 2;
+-            }
+-            else if (cycleType == G_CYC_1CYCLE) {
+-                return 1;
+-            }
+-            else {
+-                return 0;
+-            }
++            return (cycleType == G_CYC_2CYCLE) ? 2U : ((cycleType == G_CYC_1CYCLE) ? 1U : 0U);
+         }
+         
+         static uint blendCycleCount(const OtherMode otherMode) {
+@@ -322,52 +314,29 @@ namespace interop {
+         };
+ 
+         static float3 fromInputPM(InputPM inputPM, Inputs inputs, float3 ccOrBlender) {
+-            switch (inputPM) {
+-            case PM_CC_OR_BLENDER:
+-                return ccOrBlender;
+-            case PM_BLEND_COLOR:
+-                return inputs.blendColor.rgb;
+-            case PM_FOG_COLOR:
+-                return inputs.fogColor.rgb;
+-            default:
+-                return float3(1.0f, 1.0f, 1.0f);
+-            }
++            return (inputPM == PM_CC_OR_BLENDER) ? ccOrBlender
++                 : (inputPM == PM_BLEND_COLOR) ? inputs.blendColor.rgb
++                 : (inputPM == PM_FOG_COLOR) ? inputs.fogColor.rgb
++                 : float3(1.0f, 1.0f, 1.0f);
+         }
+ 
+         static float fromInputA(InputA inputA, Inputs inputs, float combinerAlpha) {
+-            switch (inputA) {
+-            case A_CC_ALPHA:
+-                return combinerAlpha;
+-            case A_FOG_ALPHA:
+-                return inputs.fogColor.a;
+-            case A_SHADE_ALPHA:
+-                return inputs.shadeAlpha;
+-            case A_ZERO:
+-            default:
+-                return 0.0f;
+-            }
++            return (inputA == A_CC_ALPHA) ? combinerAlpha
++                 : (inputA == A_FOG_ALPHA) ? inputs.fogColor.a
++                 : (inputA == A_SHADE_ALPHA) ? inputs.shadeAlpha
++                 : 0.0f;
+         }
+ 
+         static float fromInputB(InputB inputB, float aMultiplier) {
+-            switch (inputB) {
+-            case B_ONE_MINUS_A:
+-                return (1.0f - aMultiplier);
+-                // Coverage is not emulated. We intentionally return full coverage whenever it's requested.
+-            case B_FRAMEBUFFER_ALPHA:
+-                return 1.0f;
+-            case B_ONE:
+-                return 1.0f;
+-            case B_ZERO:
+-            default:
+-                return 0.0f;
+-            }
++            return (inputB == B_ONE_MINUS_A) ? (1.0f - aMultiplier)
++                 : ((inputB == B_FRAMEBUFFER_ALPHA) || (inputB == B_ONE)) ? 1.0f
++                 : 0.0f;
+         }
+ 
+         static void runCycle(Inputs inputs, bool forceBlend, bool lastCycle, bool notFirstCycle, float4 combinerColor,
+             InputPM P, InputPM M, InputA A, InputB B, inout bool passthroughEnabled, inout InputPM passthroughInput,
+             inout float3 blenderColor, inout float finalAlpha)
+         {
+-            // Output color is just the P input in this case.
+             const bool replaceCcWithBlender = notFirstCycle && !passthroughEnabled;
+             if (lastCycle && !forceBlend) {
+                 if (P == PM_FRAMEBUFFER_COLOR) {
+@@ -378,75 +347,64 @@ namespace interop {
+                     blenderColor = fromInputPM(P, inputs, inputColor);
+                     finalAlpha = 1.0f;
+                 }
+-
+-                return;
+             }
+-
+-            const bool anyInputIsZero = (A == A_ZERO) || (B == B_ZERO);
+-            const bool duplicateInput1MA = (P == M) && (B == B_ONE_MINUS_A);
+-            const bool passthrough = anyInputIsZero || duplicateInput1MA;
+-            const bool numeratorOverflow = !passthrough && (B != B_ONE_MINUS_A);
+-            bool framebufferColor = (P == PM_FRAMEBUFFER_COLOR) || (M == PM_FRAMEBUFFER_COLOR);
+-            if (passthroughEnabled) {
+-                if (P == PM_CC_OR_BLENDER) {
+-                    P = passthroughInput;
+-                    framebufferColor |= (passthroughInput == PM_FRAMEBUFFER_COLOR);
+-                }
+-                else if (M == PM_CC_OR_BLENDER) {
+-                    M = passthroughInput;
+-                    framebufferColor |= (passthroughInput == PM_FRAMEBUFFER_COLOR);
++            else {
++                const bool anyInputIsZero = (A == A_ZERO) || (B == B_ZERO);
++                const bool duplicateInput1MA = (P == M) && (B == B_ONE_MINUS_A);
++                const bool passthrough = anyInputIsZero || duplicateInput1MA;
++                bool framebufferColor = (P == PM_FRAMEBUFFER_COLOR) || (M == PM_FRAMEBUFFER_COLOR);
++                if (passthroughEnabled) {
++                    if (P == PM_CC_OR_BLENDER) {
++                        P = passthroughInput;
++                        framebufferColor |= (passthroughInput == PM_FRAMEBUFFER_COLOR);
++                    }
++                    else if (M == PM_CC_OR_BLENDER) {
++                        M = passthroughInput;
++                        framebufferColor |= (passthroughInput == PM_FRAMEBUFFER_COLOR);
++                    }
+                 }
+-            }
+ 
+-            if (passthrough) {
+-                if (!lastCycle) {
+-                    passthroughInput = (A == A_ZERO) ? M : P;
+-                    passthroughEnabled = true;
++                if (passthrough) {
++                    if (!lastCycle) {
++                        passthroughInput = (A == A_ZERO) ? M : P;
++                        passthroughEnabled = true;
++                    }
++                    else if (framebufferColor) {
++                        finalAlpha = 0.0f;
++                    }
++                    else {
++                        const float3 inputColor = replaceCcWithBlender ? blenderColor : combinerColor.rgb;
++                        blenderColor = fromInputPM((A == A_ZERO) ? M : P, inputs, inputColor.rgb);
++                        finalAlpha = 1.0f;
++                    }
+                 }
+                 else if (framebufferColor) {
+-                    finalAlpha = 0.0f;
++                    const float3 inputColor = replaceCcWithBlender ? blenderColor : combinerColor.rgb;
++                    if (P == PM_FRAMEBUFFER_COLOR) {
++                        blenderColor = fromInputPM(M, inputs, inputColor);
++                        finalAlpha = (1.0f - fromInputA(A, inputs, combinerColor.a));
++                    }
++                    else if (M == PM_FRAMEBUFFER_COLOR) {
++                        blenderColor = fromInputPM(P, inputs, inputColor);
++                        finalAlpha = fromInputA(A, inputs, combinerColor.a);
++                    }
+                 }
+                 else {
+                     const float3 inputColor = replaceCcWithBlender ? blenderColor : combinerColor.rgb;
+-                    blenderColor = fromInputPM((A == A_ZERO) ? M : P, inputs, inputColor.rgb);
++                    float aMultiplier = fromInputA(A, inputs, combinerColor.a);
++                    float bMultiplier = fromInputB(B, aMultiplier);
++
++                    const float Overflow = 1.0f + 8.0f / 255.0f;
++                    float3 numerator = fmod(fromInputPM(P, inputs, inputColor.rgb) * aMultiplier + fromInputPM(M, inputs, inputColor.rgb) * bMultiplier, Overflow);
++                    blenderColor = numerator / max(aMultiplier + bMultiplier, 1.0f / 255.0f);
+                     finalAlpha = 1.0f;
+                 }
+             }
+-            else if (framebufferColor) {
+-                const float3 inputColor = replaceCcWithBlender ? blenderColor : combinerColor.rgb;
+-                if (P == PM_FRAMEBUFFER_COLOR) {
+-                    blenderColor = fromInputPM(M, inputs, inputColor);
+-                    finalAlpha = (1.0f - fromInputA(A, inputs, combinerColor.a));
+-                }
+-                else if (M == PM_FRAMEBUFFER_COLOR) {
+-                    blenderColor = fromInputPM(P, inputs, inputColor);
+-                    finalAlpha = fromInputA(A, inputs, combinerColor.a);
+-                }
+-                else {
+-                    // Should be unreachable.
+-                }
+-            }
+-            else {
+-                const float3 inputColor = replaceCcWithBlender ? blenderColor : combinerColor.rgb;
+-                float aMultiplier = fromInputA(A, inputs, combinerColor.a);
+-                float bMultiplier = fromInputB(B, aMultiplier);
+-
+-                // Simulate the overflow by using fmod.
+-                const float Overflow = 1.0f + 8.0f / 255.0f;
+-                float3 numerator = fmod(fromInputPM(P, inputs, inputColor.rgb) * aMultiplier + fromInputPM(M, inputs, inputColor.rgb) * bMultiplier, Overflow);
+-                blenderColor = numerator / max(aMultiplier + bMultiplier, 1.0f / 255.0f);
+-                finalAlpha = 1.0f;
+-            }
+         }
+ 
+         static float4 run(const OtherMode otherMode, const RenderFlags renderFlags, const Inputs inputs, const float4 combinerColor, const bool overrideFog) {
+-            // Blender is bypassed in copy mode.
++            float4 outColor = float4(combinerColor.rgb, 1.0f);
+             const uint cycleType = otherMode.cycleType();
+-            if (cycleType == G_CYC_COPY) {
+-                return combinerColor;
+-            }
+-
+-            // Decode all inputs.
+             const uint blenderInputs = otherMode.blenderInputs();
+             InputPM P0 = decodeInputP(blenderInputs, false);
+             InputPM M0 = decodeInputM(blenderInputs, false);
+@@ -456,52 +414,55 @@ namespace interop {
+             InputPM M1 = decodeInputM(blenderInputs, true);
+             InputA A1 = decodeInputA(blenderInputs, true);
+             InputB B1 = decodeInputB(blenderInputs, true);
+-
+-            // Run blender approximations if they were specified.
+             Approximation blenderApproximation = (Approximation)(renderBlenderApproximation(renderFlags));
+-            if (blenderApproximation != Approximation::None) {
+-                switch (blenderApproximation) {
+-                case Approximation::CombinerFramebuffer1MA_SquareMix:
+-                    return float4(combinerColor.rgb, pow(combinerColor.a, 2.0f));
+-                case Approximation::AnyFramebuffer1MA_MultiplyMix:
+-                    return float4(fromInputPM(P0, inputs, combinerColor.rgb), fromInputA(A0, inputs, combinerColor.a) * fromInputA(A1, inputs, combinerColor.a));
+-                default:
+-                    return float4(0.0f, 0.0f, 0.0f, 0.0f);
+-                }
+-            }
+-
+             const uint combinerCycles = combineCycleCount(otherMode);
+-            const uint blendCycles = blendCycleCount(otherMode);
+-            if (combinerCycles == 0) {
+-                return float4(combinerColor.rgb, 1.0f);
+-            }
+ 
+-            // Custom override of fog inputs by render flags if specified.
+-            if (overrideFog && (blendCycles >= 1) && usesStandardFogCycle(blenderInputs, 0)) {
+-                A0 = A_ZERO;
++            if (cycleType == G_CYC_COPY) {
++                outColor = combinerColor;
+             }
+-
+-            if (overrideFog && (blendCycles >= 2) && usesStandardFogCycle(blenderInputs, 1)) {
+-                A1 = A_ZERO;
++            else if (blenderApproximation != Approximation::None) {
++                if (blenderApproximation == Approximation::CombinerFramebuffer1MA_SquareMix) {
++                    outColor = float4(combinerColor.rgb, pow(combinerColor.a, 2.0f));
++                }
++                else if (blenderApproximation == Approximation::AnyFramebuffer1MA_MultiplyMix) {
++                    outColor = float4(fromInputPM(P0, inputs, combinerColor.rgb), fromInputA(A0, inputs, combinerColor.a) * fromInputA(A1, inputs, combinerColor.a));
++                }
++                else {
++                    outColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
++                }
+             }
++            else if (combinerCycles > 0) {
++                const uint blendCycles = blendCycleCount(otherMode);
++                if (overrideFog && (blendCycles >= 1) && usesStandardFogCycle(blenderInputs, 0)) {
++                    A0 = A_ZERO;
++                }
+ 
+-            float3 blenderColor = float3(0.0f, 0.0f, 0.0f);
+-            float finalAlpha = 0.0f;
+-            bool passthroughEnabled = false;
+-            const bool forceBlend = otherMode.forceBlend();
+-            InputPM passthroughInput;
+-            runCycle(
+-                inputs, forceBlend, (combinerCycles == 1), false, combinerColor, P0, M0, A0, B0,
+-                passthroughEnabled, passthroughInput, blenderColor, finalAlpha);
++                if (overrideFog && (blendCycles >= 2) && usesStandardFogCycle(blenderInputs, 1)) {
++                    A1 = A_ZERO;
++                }
+ 
++                float3 blenderColor = float3(0.0f, 0.0f, 0.0f);
++                float finalAlpha = 0.0f;
++                bool passthroughEnabled = false;
++                const bool forceBlend = otherMode.forceBlend();
++                InputPM passthroughInput = PM_CC_OR_BLENDER;
++                [loop]
++                for (uint c = 0; c < combinerCycles; c++) {
++                    const bool secondCycle = (c > 0);
++                    const bool lastCycle = (c + 1 == combinerCycles);
++                    const InputPM P = secondCycle ? P1 : P0;
++                    const InputPM M = secondCycle ? M1 : M0;
++                    const InputA A = secondCycle ? A1 : A0;
++                    const InputB B = secondCycle ? B1 : B0;
++                    runCycle(
++                        inputs, forceBlend, lastCycle, secondCycle, combinerColor, P, M, A, B,
++                        passthroughEnabled, passthroughInput, blenderColor, finalAlpha);
++                }
+ 
+-            if (combinerCycles > 1) {
+-                runCycle(
+-                    inputs, forceBlend, true, true, combinerColor, P1, M1, A1, B1,
+-                    passthroughEnabled, passthroughInput, blenderColor, finalAlpha);
++                outColor = float4(blenderColor, finalAlpha);
+             }
+ 
+-            return float4(blenderColor, finalAlpha);
++            return outColor;
+         }
+ #endif
+     };

@@ -72,6 +72,7 @@ line when it has one, and otherwise its first paragraph.
 <!-- BEGIN GENERATED: handoff-index -->
 | Session | Date | Handoff | Summary |
 |---|---|---|---|
+| 221 | 2026-12-07 | [221](HANDOFF-2026-12-07-session221.md) | Session 221 handoff — the first-appearance sprite green border (`PLAN.md` item 3) is fixed. The defect occurred only in the Metal ubershader (`RasterPSDynamic`) while the. |
 | 220 | 2026-12-07 | [220](HANDOFF-2026-12-07-session220.md) | Session 220 handoff — Item Randomizer save-load SIGBUS fixed and open-work backlog documented. `context_from_regenerated_list` in. |
 | 219 | 2026-12-07 | [219](HANDOFF-2026-12-07-session219.md) | Session 219 handoff — WebGL2 flush optimization and browser shell cleanup. `reference_era_rows` in `app/src/web_renderer.cpp` now deduplicates per-row `XXH3_64bits` hashes once. |
 | 218 | 2026-11-23 | [218](HANDOFF-2026-11-23-session218.md) | Session 218 handoff — two crash items close as local-run faults. Open work 2 (the SIGBUS after a lost battle) and open work 5 (the teardown crash after the DMA census dump). |
