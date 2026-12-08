@@ -2616,20 +2616,18 @@ holds the evidence.
     produces no `[snap]` output unless the run asked for it; a
     frame-counter-triggered dump would keep the diagnosis at zero periodic cost.
     See `docs/HANDOFF-2026-10-01-session116.md`.
-12. **Gate the remaining debug behaviour that ships (session 117).** The live
+12. **Gate the remaining debug behaviour that ships (session 117, updated session 222).** The live
     console is done: it is off unless `OGRE_LIVE_CONSOLE=1` or one of its own
-    trigger variables is set. What is left, ranked by the difficulty of removing
-    it rather than by the cost:
-    (a) `[rsp]` (116 lines/s) and the per-display-list `[renderer]` lines — gate
-    them and set the variable in `make smoke`, `tools/smoke-dist.sh` and the
-    CI `runlog.py --check`, or those checks silently stop checking anything;
-    (b) the trace hooks on every recompiled function entry and return (28 + 4
-    instructions at 5316 sites with the gates off) — making the disabled path a
-    load-and-branch needs a change to `patches/n64recomp-ob64.patch`, so it
-    regenerates the game code and re-runs the stutter measurement;
+    trigger variables is set. Item (a) (`OGRE_RSP_TRACE`, `OGRE_DL_TRACE`, and
+    `debug_total_entry_count()` gating) is in place; verify CI/smoke scripts if
+    they rely on per-task lines. Item (b) (trace hook overhead) is done in
+    session 222: `recomp_trace_entry` and `recomp_trace_return` use a
+    3-instruction `volatile uint8_t` load-and-branch fast path in `recomp.h` and
+    `web_mod_recomp.h` synced by `function_trace.cpp` (including
+    `checkpoint_pause_begin`/`end`). Remaining:
     (c) the audio auto-response on `0x800C49E8` is a behaviour shim, not a log:
     firing the real `OS_EVENT_AI` when a buffer drains lets it be deleted.
-    See `docs/HANDOFF-2026-10-01-session117.md` for the full list.
+    See `docs/HANDOFF-2026-10-01-session117.md` and `docs/HANDOFF-2026-12-08-session222.md`.
 13. **The browser build assigns gamepads to N64 controllers 2-4. Closed (session
     153).** The native fix for issue #13 landed in `app/src/sdl_platform.cpp` (the
     first pad takes slot 0), while `app/web/web.js` placed gamepads in slots 1..3

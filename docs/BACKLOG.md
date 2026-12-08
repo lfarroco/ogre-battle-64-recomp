@@ -24,10 +24,10 @@ No active deterministic crashes remain. `PLAN.md` item 16 (Item Randomizer save-
 ## 3. Release Hygiene, Diagnostics & Audio
 
 ### Gate shipped debug logging, trace hooks, and audio shim (`PLAN.md` item 12)
-- **(a) Log gating:** Gate `[rsp]` (116 lines/s) and per-display-list `[renderer]` stdout lines, and opt into them in `make smoke`, `tools/smoke-dist.sh`, and CI `runlog.py --check`.
-- **(b) Trace hook overhead:** Make disabled function entry/return trace hooks (28 + 4 instructions at 5,316 sites) a load-and-branch in `patches/n64recomp-ob64.patch`, regenerate game code, and re-measure stutter.
+- **(a) Log gating:** Mostly done in commit `1f85c81` (`OGRE_RSP_TRACE` and `OGRE_DL_TRACE`) and session 222 (`debug_total_entry_count()` moved inside `dl_trace || dl_count_ <= 8`); remaining check is verifying `make smoke`, `tools/smoke-dist.sh`, and CI `runlog.py --check` opt into `OGRE_RSP_TRACE`/`OGRE_DL_TRACE` if needed.
+- **(b) Trace hook overhead:** Done in session 222 ([HANDOFF-2026-12-08-session222.md](HANDOFF-2026-12-08-session222.md)). `recomp_trace_entry` and `recomp_trace_return` are gated by `volatile uint8_t` load-and-branch macros in `recomp.h` and `web_mod_recomp.h`.
 - **(c) Audio shim:** Fire real `OS_EVENT_AI` when a buffer drains so the `0x800C49E8` auto-response shim can be removed.
-- **Evidence:** [HANDOFF-2026-10-01-session117.md](HANDOFF-2026-10-01-session117.md).
+- **Evidence:** [HANDOFF-2026-10-01-session117.md](HANDOFF-2026-10-01-session117.md), [HANDOFF-2026-12-08-session222.md](HANDOFF-2026-12-08-session222.md).
 
 ### Windows Explorer launch empty `stdout`/`stderr` in `error.log` (`PLAN.md` item 1 residual)
 - **Symptom:** Windows crashes launched from Explorer start with NULL standard handles, so `crash_log` captures 0 lines of `stdout`/`stderr` and omits device/driver info.

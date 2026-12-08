@@ -58,8 +58,30 @@ extern "C" {
 // The runtime's function-entry trace (librecomp/src/function_trace.cpp). The
 // generated code calls both; on a build without OGRE_TRACE_HOOKS they update a
 // per-thread counter only.
+extern volatile uint8_t recomp_trace_entry_active;
+extern volatile uint8_t recomp_trace_return_active;
 void recomp_trace_entry(uint8_t* rdram, uint32_t func_vram, const char* func_name, uint32_t ra);
 void recomp_trace_return(uint8_t* rdram, size_t func_index);
+
+#if defined(__GNUC__) || defined(__clang__)
+#define RECOMP_TRACE_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#else
+#define RECOMP_TRACE_UNLIKELY(x) (x)
+#endif
+
+#define recomp_trace_entry(rdram, func_vram, func_name, ra) \
+    do { \
+        if (RECOMP_TRACE_UNLIKELY(recomp_trace_entry_active)) { \
+            (recomp_trace_entry)((rdram), (func_vram), (func_name), (ra)); \
+        } \
+    } while (0)
+
+#define recomp_trace_return(rdram, func_index) \
+    do { \
+        if (RECOMP_TRACE_UNLIKELY(recomp_trace_return_active)) { \
+            (recomp_trace_return)((rdram), (func_index)); \
+        } \
+    } while (0)
 
 // The runtime's cooperative-scheduler yields. A mod's generated code emits
 // these for `osSendMesg`-style calls and for the `pause` bridge; both live in

@@ -1585,18 +1585,13 @@ class RT64Renderer final : public ultramodern::renderer::RendererContext {
         // 50x the work is a different bug from one that simply slept.
         static uint64_t last_entries = 0;
         static const bool dl_trace = (getenv("OGRE_DL_TRACE") != nullptr);
-        {
+        if (dl_trace || dl_count_ <= 8) {
             uint64_t entries = ultramodern::debug_total_entry_count();
             const uint64_t delta = entries - last_entries;
             last_entries = entries;
-            if (dl_trace || dl_count_ <= 8) {
-                // trace_millis, not time_since_start: the profiler and scheduler
-                // ring report on the same clock, so stalls can be lined up with
-                // the work the game was doing.
-                fprintf(stderr, "[renderer] display list %u at t=%llums entries=%llu (type=%u ucode=0x%08X data=0x%08X)\n",
-                        dl_count_, (unsigned long long)ultramodern::trace_millis(),
-                        (unsigned long long)delta, task->t.type, task->t.ucode, task->t.data_ptr);
-            }
+            fprintf(stderr, "[renderer] display list %u at t=%llums entries=%llu (type=%u ucode=0x%08X data=0x%08X)\n",
+                    dl_count_, (unsigned long long)ultramodern::trace_millis(),
+                    (unsigned long long)delta, task->t.type, task->t.ucode, task->t.data_ptr);
         }
 
         // OGRE_NOP_RECT=<selectors>: bisect aid, see the helper above.

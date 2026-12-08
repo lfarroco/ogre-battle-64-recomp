@@ -2883,10 +2883,10 @@ index 2f1cfb5..583dc7e 100644
          events_context.action_queue.enqueue(SpTaskAction{ *task });
 diff --git a/ultramodern/src/function_trace.cpp b/ultramodern/src/function_trace.cpp
 new file mode 100644
-index 0000000..786872e
+index 0000000..a41775a
 --- /dev/null
 +++ b/ultramodern/src/function_trace.cpp
-@@ -0,0 +1,925 @@
+@@ -0,0 +1,947 @@
 +#include <array>
 +#include <atomic>
 +#include <chrono>
@@ -3041,6 +3041,21 @@ index 0000000..786872e
 +static std::condition_variable checkpoint_cv;
 +static int checkpoint_parked = 0;
 +
++extern "C" volatile uint8_t recomp_trace_entry_active = 0;
++extern "C" volatile uint8_t recomp_trace_return_active = 0;
++
++static void sync_trace_active_flags() {
++    recomp_trace_entry_active =
++        (trace_hooks_enabled() || checkpoint_pause_on.load(std::memory_order_relaxed)) ? 1 : 0;
++    recomp_trace_return_active = heavy_traces_enabled() ? 1 : 0;
++    std::atomic_thread_fence(std::memory_order_seq_cst);
++}
++
++static const int trace_flags_init = []() {
++    sync_trace_active_flags();
++    return 0;
++}();
++
 +// Park the calling thread if a checkpoint is in progress. Called from
 +// recomp_trace_entry, i.e. at a function boundary, so the guest state is a
 +// consistent point to freeze.
@@ -3062,6 +3077,7 @@ index 0000000..786872e
 +    if (checkpoint_pause_on.exchange(true)) {
 +        return -1;  // already paused: nested begin is a bug in the caller
 +    }
++    sync_trace_active_flags();
 +    // A thread already inside a recompiled function can only park when that
 +    // function returns. The longest recompiled function in this ROM runs in
 +    // microseconds, so a 50 ms grace window is far longer than any in-flight
@@ -3076,6 +3092,7 @@ index 0000000..786872e
 +    {
 +        std::lock_guard<std::mutex> lock(checkpoint_mutex);
 +        checkpoint_pause_on.store(false, std::memory_order_relaxed);
++        sync_trace_active_flags();
 +    }
 +    checkpoint_cv.notify_all();
 +}
@@ -3607,6 +3624,9 @@ index 0000000..786872e
 +    if (profile_on.exchange(true)) {
 +        return;
 +    }
++    recomp_trace_entry_active = 1;
++    recomp_trace_return_active = 1;
++    std::atomic_thread_fence(std::memory_order_seq_cst);
 +    profile_thread = std::thread([] {
 +        const int tids[] = {1, 3, 4, 5, 16, 17, 18, 19, 50, 200};
 +        auto next_report = std::chrono::steady_clock::now() + std::chrono::seconds(1);
@@ -3771,6 +3791,8 @@ index 0000000..786872e
 +        return;
 +    }
 +    profile_on.store(true, std::memory_order_relaxed);
++    recomp_trace_entry_active = 1;
++    std::atomic_thread_fence(std::memory_order_seq_cst);
 +}
 +
 +void ultramodern::debug_cover_dump(void) {

@@ -5377,3 +5377,21 @@ the 32 KiB/`QuestOG3` check is retried once, because `update_save_file` writes
 The notice is in the launcher card and repeated in the Options MAIN tab. It
 states the experimental status and that the page is unofficial; it is not a
 separate legal page.
+
+## Session 222: gate `recomp_trace_entry` and `recomp_trace_return` in `recomp.h` rather than N64Recomp codegen
+
+`PLAN.md` item 12(b) proposed emitting a load-and-branch in
+`patches/n64recomp-ob64.patch` (`src/cgenerator.cpp`) and regenerating all
+5,316 recompiled functions. Wrapping `recomp_trace_entry` and
+`recomp_trace_return` as macros in
+`tools/N64ModernRuntime/N64Recomp/include/recomp.h` (and
+`app/src/web_mod_recomp.h`) produces the same 3-instruction `leaq`/`cmpb`/`jne`
+fast path with cold call blocks sunk out of line, covers `RecompiledFuncs/`,
+`Bank*Funcs/`, and `app/src/web_mods/` uniformly, and needs no codegen change or
+regeneration of the private data bundle's generated C.
+
+`recomp_trace_entry_active` and `recomp_trace_return_active` are exported as
+`extern "C" volatile uint8_t` so the same header works across C, C++, Clang,
+GCC, Emscripten, and MSVC. `checkpoint_pause_begin()` sets
+`recomp_trace_entry_active = 1` with a `seq_cst` fence before its 50 ms grace
+window so live checkpoints still park game threads when trace hooks are off.

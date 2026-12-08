@@ -201,7 +201,7 @@ index 0000000..345d094
 +
 +}  // namespace N64Recomp
 diff --git a/include/recomp.h b/include/recomp.h
-index 73f3e73..9bb80b7 100644
+index 73f3e73..b0a09c2 100644
 --- a/include/recomp.h
 +++ b/include/recomp.h
 @@ -92,24 +92,58 @@ typedef uint64_t gpr;
@@ -291,7 +291,7 @@ index 73f3e73..9bb80b7 100644
  void switch_error(const char* func, uint32_t vram, uint32_t jtbl);
  void do_break(uint32_t vram);
  
-@@ -466,8 +507,38 @@ extern int32_t* section_addresses;
+@@ -466,8 +507,60 @@ extern int32_t* section_addresses;
  
  void recomp_syscall_handler(uint8_t* rdram, recomp_context* ctx, int32_t instruction_vram);
  
@@ -302,8 +302,30 @@ index 73f3e73..9bb80b7 100644
 +//   recomp_trace_entry:  called from the prologue; `ra` is ctx->r31 (the
 +//                        address in the caller this frame will return to).
 +//   recomp_trace_return: called just before every return; pops this frame.
++extern volatile uint8_t recomp_trace_entry_active;
++extern volatile uint8_t recomp_trace_return_active;
 +void recomp_trace_entry(uint8_t *rdram, uint32_t func_vram, const char* func_name, uint32_t ra);
 +void recomp_trace_return(uint8_t *rdram, size_t func_index);
++
++#if defined(__GNUC__) || defined(__clang__)
++#define RECOMP_TRACE_UNLIKELY(x) __builtin_expect(!!(x), 0)
++#else
++#define RECOMP_TRACE_UNLIKELY(x) (x)
++#endif
++
++#define recomp_trace_entry(rdram, func_vram, func_name, ra) \
++    do { \
++        if (RECOMP_TRACE_UNLIKELY(recomp_trace_entry_active)) { \
++            (recomp_trace_entry)((rdram), (func_vram), (func_name), (ra)); \
++        } \
++    } while (0)
++
++#define recomp_trace_return(rdram, func_index) \
++    do { \
++        if (RECOMP_TRACE_UNLIKELY(recomp_trace_return_active)) { \
++            (recomp_trace_return)((rdram), (func_index)); \
++        } \
++    } while (0)
 +
  void pause_self(uint8_t *rdram);
  
