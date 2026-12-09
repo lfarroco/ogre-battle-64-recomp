@@ -13,7 +13,7 @@ No active deterministic crashes remain. `PLAN.md` item 16 (Item Randomizer save-
 `PLAN.md` item 3 (title sprite green border regression) was fixed in session 221 ([HANDOFF-2026-12-07-session221.md](HANDOFF-2026-12-07-session221.md)) by removing the early-return `do { ... break; } while(false)` control flow in `tools/RT64/src/shared/rt64_blender.h` that the AMD Metal compiler miscompiled in `RasterPSDynamic`.
 
 ### Credits screen (`0x11`) background artifacts (`PLAN.md` item 4)
-- **Symptom:** The credits screen plays, but its backgrounds carry artifacts. (The three latent leak-shaped `jal` sites from session 86 — `0x8019D67C`, `0x801AB740`, `0x801AB76C` — are already dispatched via `LOOKUP_FUNC`, with `0` leak-shaped `jal` sites remaining in `RecompiledFuncs/`.)
+- **State:** Closed. `config/config.toml` truncated `func_80197C94` (`.streamedC` tile-loading helper) at `size = 0x40C` right before the `beqzl` delay slot at `0x801980A0` (`lui v1, 0xfd88`), dropping the delay slot on `I4` loads (`G_NOOP` instead of `G_SETTIMG`) and clobbering `v1` on `I8` loads (leaving stale Tile 1 on the 7 candelabra light-halo quads in `bg[5]` map `0x0039`, `dl=1831`). Extending `func_80197C94` to `size = 0x95C` (`0x80197C94..0x801985F0`) fixes both paths and replaces all 7 orange squares with soft circular candle glows (`make recomp`, `make cross-bank-check`, `build-app`, `build-null` verified).
 - **Evidence:** [HANDOFF-2026-09-19-session86.md](HANDOFF-2026-09-19-session86.md) §5, [HANDOFF-2026-09-19-session85.md](HANDOFF-2026-09-19-session85.md) §8.
 
 ### RESOLUTION and MSAA visual artifacts (`PLAN.md` item 14)
