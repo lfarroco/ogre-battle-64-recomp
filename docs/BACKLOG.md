@@ -23,11 +23,7 @@ No active deterministic crashes remain. `PLAN.md` item 16 (Item Randomizer save-
 
 ## 3. Release Hygiene, Diagnostics & Audio
 
-### Gate shipped debug logging, trace hooks, and audio shim (`PLAN.md` item 12)
-- **(a) Log gating:** Mostly done in commit `1f85c81` (`OGRE_RSP_TRACE` and `OGRE_DL_TRACE`) and session 222 (`debug_total_entry_count()` moved inside `dl_trace || dl_count_ <= 8`); remaining check is verifying `make smoke`, `tools/smoke-dist.sh`, and CI `runlog.py --check` opt into `OGRE_RSP_TRACE`/`OGRE_DL_TRACE` if needed.
-- **(b) Trace hook overhead:** Done in session 222 ([HANDOFF-2026-12-08-session222.md](HANDOFF-2026-12-08-session222.md)). `recomp_trace_entry` and `recomp_trace_return` are gated by `volatile uint8_t` load-and-branch macros in `recomp.h` and `web_mod_recomp.h`.
-- **(c) Audio shim:** Fire real `OS_EVENT_AI` when a buffer drains so the `0x800C49E8` auto-response shim can be removed.
-- **Evidence:** [HANDOFF-2026-10-01-session117.md](HANDOFF-2026-10-01-session117.md), [HANDOFF-2026-12-08-session222.md](HANDOFF-2026-12-08-session222.md).
+`PLAN.md` item 12 (shipped debug logging, trace hook overhead, and `0x800C49E8` audio shim) is closed across commit `1f85c81`, session 222 ([HANDOFF-2026-12-08-session222.md](HANDOFF-2026-12-08-session222.md)), and session 223 ([HANDOFF-2026-12-09-session223.md](HANDOFF-2026-12-09-session223.md)).
 
 ### Windows Explorer launch empty `stdout`/`stderr` in `error.log` (`PLAN.md` item 1 residual)
 - **Symptom:** Windows crashes launched from Explorer start with NULL standard handles, so `crash_log` captures 0 lines of `stdout`/`stderr` and omits device/driver info.

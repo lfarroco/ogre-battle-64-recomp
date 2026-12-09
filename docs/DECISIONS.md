@@ -5395,3 +5395,13 @@ regeneration of the private data bundle's generated C.
 GCC, Emscripten, and MSVC. `checkpoint_pause_begin()` sets
 `recomp_trace_entry_active = 1` with a `seq_cst` fence before its 50 ms grace
 window so live checkpoints still park game threads when trace hooks are off.
+
+## Session 223: remove the `0x800C49E8` audio auto-response shim without adding `OS_EVENT_AI`
+
+Sessions 15, 75, 76, and 117 assumed `0x800C49E8` waited on `OS_EVENT_AI` and
+planned synthetic `OS_EVENT_AI` delivery on buffer drain. `OGRE_DEBUG_TRACES=1`
+shows the game never registers `OS_EVENT_AI`; `0x800C49E8` is the audio RSP
+task's `done_mq`, which Thread 18 already posts to on `OS_EVENT_SP`. Deleting
+the shim in `mesgqueue.cpp` and guarding `deliver_pending_direct_sends()` with
+an atomic count fixes the spurious first-task wake without introducing an unused
+`OS_EVENT_AI` timer.
