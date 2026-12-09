@@ -47,4 +47,6 @@ private:
     SDL_Texture* atlas_ = nullptr;
 };
 
+const uint8_t* font_glyph_rows(char ch);
+
 }  // namespace ogre

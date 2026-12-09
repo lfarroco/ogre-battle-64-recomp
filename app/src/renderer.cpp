@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "hle/rt64_application.h"
+#include "rhi/rt64_render_hooks.h"
 #include "shared/rt64_f3d_defines.h"
 
 #include "librecomp/game.hpp"
@@ -29,10 +30,12 @@
 #include "ultramodern/ultramodern.hpp"
 
 #include "renderer.hpp"
+#include "font.hpp"
 #include "gbi.hpp"
 #include "launcher.hpp"
 #include "ram_key.hpp"
 #include "sdl_platform.hpp"
+#include "speed_badge.hpp"
 #include "widescreen.hpp"
 
 namespace ogre {
@@ -62,6 +65,100 @@ uint32_t DPC_TMEM_REG = 0;
 uint8_t dummy_rom_header[0x40];
 
 void dummy_check_interrupts() {}
+
+void speed_badge_render_hook(plume::RenderCommandList* list, plume::RenderFramebuffer* fb) {
+    const int speed = ogre::speed_badge_visible_speed();
+    if (speed <= 0 || list == nullptr || fb == nullptr) {
+        return;
+    }
+    const int fb_w = static_cast<int>(fb->getWidth());
+    const int fb_h = static_cast<int>(fb->getHeight());
+    if (fb_w <= 0 || fb_h <= 0) {
+        return;
+    }
+    char text[16];
+    const int len = std::snprintf(text, sizeof(text), "%dx", speed);
+    if (len <= 0) {
+        return;
+    }
+    const int scale = std::max(2, fb_h / 240);
+    const int pad = scale * 3;
+    const int margin = scale * 6;
+    const int border = std::max(1, scale / 3);
+    const int text_w = (len * Font::kCellWidth - 1) * scale;
+    const int text_h = Font::kGlyphHeight * scale;
+    const int box_w = text_w + 2 * pad;
+    const int box_h = text_h + 2 * pad;
+    const int box_x = fb_w - box_w - margin;
+    const int box_y = fb_h - box_h - margin;
+    if (box_x < 0 || box_y < 0) {
+        return;
+    }
+
+    list->setFramebuffer(fb);
+
+    const plume::RenderColor kBg(10.0f / 255.0f, 11.0f / 255.0f, 14.0f / 255.0f, 1.0f);
+    const plume::RenderColor kBorder(198.0f / 255.0f, 160.0f / 255.0f, 92.0f / 255.0f, 1.0f);
+    const plume::RenderColor kText(238.0f / 255.0f, 238.0f / 255.0f, 232.0f / 255.0f, 1.0f);
+
+    const plume::RenderRect bg_rect(box_x, box_y, box_x + box_w, box_y + box_h);
+    list->clearColor(0, kBg, &bg_rect, 1);
+
+    const plume::RenderRect border_rects[4] = {
+        {box_x, box_y, box_x + box_w, box_y + border},
+        {box_x, box_y + box_h - border, box_x + box_w, box_y + box_h},
+        {box_x, box_y + border, box_x + border, box_y + box_h - border},
+        {box_x + box_w - border, box_y + border, box_x + box_w, box_y + box_h - border},
+    };
+    list->clearColor(0, kBorder, border_rects, 4);
+
+    plume::RenderRect glyph_rects[16];
+    uint32_t glyph_count = 0;
+    auto flush = [&]() {
+        if (glyph_count > 0) {
+            list->clearColor(0, kText, glyph_rects, glyph_count);
+            glyph_count = 0;
+        }
+    };
+
+    const int text_x = box_x + pad;
+    const int text_y = box_y + pad;
+    for (int i = 0; i < len; ++i) {
+        const uint8_t* rows = font_glyph_rows(text[i]);
+        if (rows == nullptr) {
+            continue;
+        }
+        const int gx = text_x + i * Font::kCellWidth * scale;
+        for (int row = 0; row < Font::kGlyphHeight; ++row) {
+            const uint8_t bits = rows[row];
+            if (bits == 0) {
+                continue;
+            }
+            int col = 0;
+            while (col < Font::kGlyphWidth) {
+                while (col < Font::kGlyphWidth && !((bits >> (Font::kGlyphWidth - 1 - col)) & 1u)) {
+                    ++col;
+                }
+                if (col >= Font::kGlyphWidth) {
+                    break;
+                }
+                const int run_start = col;
+                while (col < Font::kGlyphWidth && ((bits >> (Font::kGlyphWidth - 1 - col)) & 1u)) {
+                    ++col;
+                }
+                const int rx0 = gx + run_start * scale;
+                const int ry0 = text_y + row * scale;
+                const int rx1 = gx + col * scale;
+                const int ry1 = ry0 + scale;
+                glyph_rects[glyph_count++] = plume::RenderRect(rx0, ry0, rx1, ry1);
+                if (glyph_count == 16) {
+                    flush();
+                }
+            }
+        }
+    }
+    flush();
+}
 
 // Create `path` and its parents, or do nothing if it already exists. POSIX
 // `mkdir(path, mode)` has no Windows declaration (`<direct.h>` declares the
@@ -1603,6 +1700,7 @@ class RT64Renderer final : public ultramodern::renderer::RendererContext {
 #ifdef _WIN32
         thread_id = window_handle.thread_id;
 #endif
+        RT64::SetRenderHooks(nullptr, speed_badge_render_hook, nullptr);
         setup_result = map_setup_result(app_->setup(thread_id));
         chosen_api = map_graphics_api(app_->chosenGraphicsAPI);
         if (setup_result != ultramodern::renderer::SetupResult::Success) {
@@ -1681,7 +1779,9 @@ class RT64Renderer final : public ultramodern::renderer::RendererContext {
         }
     }
 
-    ~RT64Renderer() override = default;
+    ~RT64Renderer() override {
+        RT64::SetRenderHooks(nullptr, nullptr, nullptr);
+    }
 
 
     bool valid() override { return app_ != nullptr; }
@@ -2156,6 +2256,7 @@ class RT64Renderer final : public ultramodern::renderer::RendererContext {
     }
 
     void shutdown() override {
+        RT64::SetRenderHooks(nullptr, nullptr, nullptr);
         if (app_ != nullptr) {
             app_->end();
             app_ = nullptr;

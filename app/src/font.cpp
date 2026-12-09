@@ -309,4 +309,13 @@ void Font::draw(SDL_Renderer* renderer, std::string_view text, int x, int y,
     SDL_SetTextureAlphaMod(atlas_, 255);
 }
 
+const uint8_t* font_glyph_rows(char ch) {
+    const unsigned char u = static_cast<unsigned char>(ch);
+    if (u < static_cast<unsigned char>(Font::kFirstChar) ||
+        u > static_cast<unsigned char>(Font::kLastChar)) {
+        return nullptr;
+    }
+    return kGlyphs[u - static_cast<unsigned char>(Font::kFirstChar)];
+}
+
 }  // namespace ogre

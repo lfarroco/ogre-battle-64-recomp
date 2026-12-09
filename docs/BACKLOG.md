@@ -57,8 +57,7 @@ No active deterministic crashes remain. `PLAN.md` item 16 (Item Randomizer save-
 - **Next step:** Convert targets to `LOOKUP_FUNC` via `python3 tools/cross_bank.py dispatch --only …` as paths are exercised.
 
 ### Speed badge in fullscreen and hover handling (`PLAN.md` item 18)
-- **Symptom:** The speed badge is a separate borderless SDL window, so it does not appear in fullscreen and hides on pointer hover.
-- **Next step:** Render the badge inside RT64's frame or via a port-submitted display list.
+- **State:** Closed. Replaced the separate borderless SDL window in `app/src/speed_badge.cpp` with an RT64 `SetRenderHooks` present-pass callback in `app/src/renderer.cpp` using `clearColor` rects (batched `<= 16` for Metal) and `font_glyph_rows`, removing the fullscreen skip and hover-hide logic. Verified on `build-app` via `OGRE_CAPTURE_PRESENT` (`1989/1989` exact badge pixels while `4x` active, `0` before/after) and `build-null`.
 
 ## 5. Browser (WebAssembly) Follow-ups
 

@@ -8,7 +8,6 @@
 #include "mission_cursor.hpp"
 #include "overlay.hpp"
 #include "settings.hpp"
-#include "speed_badge.hpp"
 #include "widescreen.hpp"
 
 #include <algorithm>
@@ -931,8 +930,7 @@ void pump_sdl_events(Platform& platform, bool* quit) {
             // speed badge is a second small window over the same picture and
             // counts as the game window for the same reason.
             const SDL_Window* pointer_window = SDL_GetMouseFocus();
-            const bool over_game = pointer_window == platform.window ||
-                                   pointer_window == ogre::speed_badge_window();
+            const bool over_game = pointer_window == platform.window;
             set_game_cursor_hidden(over_game && !overlay_visible(),
                                    "pointer over the game window");
             // A left click confirms what the pointer is on, through the game's
