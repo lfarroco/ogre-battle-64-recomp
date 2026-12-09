@@ -66,8 +66,7 @@ No active deterministic crashes remain. `PLAN.md` item 16 (Item Randomizer save-
 - **Evidence:** [HANDOFF-2026-11-23-session216.md](HANDOFF-2026-11-23-session216.md).
 
 ### Browser tutorial-field overlay (`PLAN.md` item 8(y))
-- **State:** `testdraw`'s scratch range was moved below 8 MiB RDRAM (`0x00500000..0x00615800`) in session 224 ([HANDOFF-2026-12-09-session224.md](HANDOFF-2026-12-09-session224.md)), and `testdraw.cjs --flags 1024 --expect-dither` passes.
-- **Next step:** Investigate why the whole-field overlay (`comb=FCFF99FF`, 64x64 CI8 tile `0x37E5A8`) contributes alpha ~0 on the tutorial field.
+- **State:** Closed. `testdraw`'s scratch range was moved below 8 MiB RDRAM (`0x00500000..0x00615800`) in session 224 ([HANDOFF-2026-12-09-session224.md](HANDOFF-2026-12-09-session224.md)). The low alpha (~0..4/255) on `comb=FCFF99FF/FF0DFE3F` over `0x37E5A8` (`fmt=4 siz=1`, 64x64 I8, not CI8) is retail behaviour: Cycle 0 computes `TEXEL0 * SHADE`, Cycle 1 multiplies by `PRIM.a`, and the game sets `PRIM.a = 6/255..11/255` on the tutorial field, matching RT64 and `docs/proofs/native-tutorial-practice-field.png`.
 - **Evidence:** [HANDOFF-2026-10-31-session207.md](HANDOFF-2026-10-31-session207.md), [HANDOFF-2026-10-26-session201.md](HANDOFF-2026-10-26-session201.md), [HANDOFF-2026-12-09-session224.md](HANDOFF-2026-12-09-session224.md).
 
 ### Browser 3D widescreen capture and deployed site check (`PLAN.md` items 21, 24)
