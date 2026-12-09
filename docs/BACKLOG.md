@@ -26,8 +26,8 @@ No active deterministic crashes remain. `PLAN.md` item 16 (Item Randomizer save-
 `PLAN.md` item 12 (shipped debug logging, trace hook overhead, and `0x800C49E8` audio shim) is closed across commit `1f85c81`, session 222 ([HANDOFF-2026-12-08-session222.md](HANDOFF-2026-12-08-session222.md)), and session 223 ([HANDOFF-2026-12-09-session223.md](HANDOFF-2026-12-09-session223.md)).
 
 ### Windows Explorer launch empty `stdout`/`stderr` in `error.log` (`PLAN.md` item 1 residual)
-- **Symptom:** Windows crashes launched from Explorer start with NULL standard handles, so `crash_log` captures 0 lines of `stdout`/`stderr` and omits device/driver info.
-- **Next step:** Assign fds 1/2 a real destination before `crash_log::install`, and stop the `AttachConsole` branch from freopening `CONOUT$` over an inherited redirection.
+- **State:** `app/src/main.cpp` now preserves redirected `stdout`/`stderr` handles in the `AttachConsole` branch and reopens missing standard handles to `"NUL"` before `ogre::crash_log::install`.
+- **Next step:** Verify on Windows (NULL-handle `OGRE_CRASH_TEST=segv` and `cmd /c "ogrebattle64.exe > run.log 2>&1"`).
 - **Evidence:** [HANDOFF-2026-09-30-session119.md](HANDOFF-2026-09-30-session119.md).
 
 ### Windows periodic-hitch confirmation and hang dump (`PLAN.md` item 11)

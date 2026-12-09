@@ -349,6 +349,35 @@ static void disable_console_quick_edit() {
     mode &= ~static_cast<DWORD>(ENABLE_QUICK_EDIT_MODE);
     SetConsoleMode(input, mode);
 }
+
+static bool std_handle_is_redirected(DWORD std_handle) {
+    const HANDLE h = GetStdHandle(std_handle);
+    if (h == nullptr || h == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    const DWORD type = GetFileType(h);
+    return type == FILE_TYPE_DISK || type == FILE_TYPE_PIPE;
+}
+#endif
+
+#if defined(_WIN32)
+static bool std_handle_is_missing(DWORD std_handle) {
+    const HANDLE h = GetStdHandle(std_handle);
+    if (h == nullptr || h == INVALID_HANDLE_VALUE) {
+        return true;
+    }
+    return GetFileType(h) == FILE_TYPE_UNKNOWN && GetLastError() == ERROR_INVALID_HANDLE;
+}
+
+static void reopen_stream_nul(FILE* stream) {
+#if defined(__MINGW32__)
+    FILE* nul = std::freopen("NUL", "w", stream);
+    (void)nul;
+#else
+    FILE* nul = nullptr;
+    freopen_s(&nul, "NUL", "w", stream);
+#endif
+}
 #endif
 
 int main(int argc, char** argv) {
@@ -379,9 +408,21 @@ int main(int argc, char** argv) {
     // terminal.
     else if (AttachConsole(ATTACH_PARENT_PROCESS)) {
         FILE* console = nullptr;
-        freopen_s(&console, "CONOUT$", "w", stdout);
-        freopen_s(&console, "CONOUT$", "w", stderr);
+        if (!std_handle_is_redirected(STD_OUTPUT_HANDLE)) {
+            freopen_s(&console, "CONOUT$", "w", stdout);
+        }
+        if (!std_handle_is_redirected(STD_ERROR_HANDLE)) {
+            freopen_s(&console, "CONOUT$", "w", stderr);
+        }
         disable_console_quick_edit();
+    }
+#endif
+#if defined(_WIN32)
+    if (std_handle_is_missing(STD_OUTPUT_HANDLE)) {
+        reopen_stream_nul(stdout);
+    }
+    if (std_handle_is_missing(STD_ERROR_HANDLE)) {
+        reopen_stream_nul(stderr);
     }
 #endif
 
