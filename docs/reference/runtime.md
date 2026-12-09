@@ -180,6 +180,23 @@ schedule tuned at 1x misses the title ([AGENTS.md](../../AGENTS.md) rule 9).
 | address | name | note | kind | evidence | session | conf |
 |---|---|---|---|---|---|---|
 | `0x8008AFE0` | `frame_pump` | t4 | function | func_8008AFE0 is the t4 frame-pump entry; a caller that abandons its frame makes the pump read $s0/$s1 from the wrong slots and it stops. | 60 | high |
+| `0x800C49E8` | `g_audio_wait_mq` | OSMesgQueue | struct | Audio driver wait queue; t3 func_80080F78 blocks here after sending to 0x800E8B14. | 15-16 | high |
+| `0x800C4C28` | `g_frame_pump_mq` | OSMesgQueue | struct | Frame-pump thread t4 message queue; receives VI fan-out messages (0x800E8B10) from func_800891A0. | 14-25 | high |
+| `0x800E8B84` | `g_vi_mgr_mq` | OSMesgQueue | struct | VI manager t19 (func_80088F08) event queue; receives VI retrace (0x29A) and PRENMI (0x29D). | 15 | high |
+| `0x800E9BA8` | `g_task_dispatch_mq` | OSMesgQueue | struct | Task-dispatch thread t5 (func_80089540) queue; receives completed frame messages from t17. | 16-25 | high |
+| `0x800E8B10` | `g_vi_retrace_mask1_msg` | VI fan-out message | global | Mask-1 retrace message pointer passed to func_800891A0 and sent to subscriber queues. | 15 | high |
+| `0x800C6C98` | `g_boot_audio_dma_mq` | OSMesgQueue | struct | Boot audio-path DMA completion queue (count 1) awaited by t3 during boot init. | 15 | high |
+| `0x800E8B14` | `g_audio_rsp_mq` | OSMesgQueue | struct | Audio/RSP thread t18 (func_80089200) input queue; fed by t3 func_80080F78 when D_800A9890 is 1. | 16 | high |
+| `0x800B9C40` | `g_rsp_submit_mq` | OSMesgQueue | struct | RSP-submit thread t16 (func_80089358) input queue; t17 sends task messages here and NULL after SP-done. | 16 | high |
+| `0x800E8B4C` | `g_frame_producer_mq` | OSMesgQueue | struct | Frame-producer thread t17 (func_800893C0) input queue; func_80089804 kicks it with the task descriptor. | 15-16 | high |
+| `0x800E7D90` | `g_boot_frame_task_msg` | task descriptor | struct | Initial task descriptor pointer (D_800B9C80) set by func_80089660 and sent to 0x800E8B4C and 0x800E9BA8. | 16-25 | high |
+| `0x800E7988` | `g_vi_subscriber_mq` | OSMesgQueue | struct | VI retrace subscriber queue (flags 1) in the func_800891A0 fan-out list. | 15 | high |
+| `0x80095820` | `__osViSwapContext` | libultra VI | function | VI swap-context routine; earlier symbol_addrs.txt mislabelled it as osViSetMode. | 10 | high |
+| `0x801B3008` | `yield_branch_801B3008` | bankN work loop | code | Backward branch in func_ovlN_801B2F4C exempted from N64Recomp yield_self (yield_work_loop_branches). | 80 | high |
+| `0x80204C48` | `yield_branch_80204C48` | bankN unit-menu loop | code | Backward branch in func_ovlN_80204C08 exempted from N64Recomp yield_self (yield_work_loop_branches). | 115 | high |
+| `0x8020A910` | `yield_branch_8020A910` | bankN unit-list loop | code | Backward branch (bne v0,zero,0x8020A814) exempted from N64Recomp yield_self (yield_work_loop_branches). | 112 | high |
+| `0x801DA2C0` | `yield_branch_801DA2C0` | bankN Use-Item loop | code | Backward branch in func_ovlN_801DA248 exempted from N64Recomp yield_self (yield_work_loop_branches). | 90 | high |
+| `0x801D0C08` | `yield_branch_801D0C08` | bankN object-list loop | code | Backward branch (bnel v0,v1,0x801D0BC4) in func_ovlN_801D0B78 exempted from N64Recomp yield_self. | 98 | high |
 <!-- END GENERATED: addresses:addresses -->
 
 ## Evidence

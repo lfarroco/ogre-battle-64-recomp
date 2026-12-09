@@ -121,6 +121,14 @@ which makes the pump read its saved registers from the wrong stack slots.
 | `0x801977E8` | `g_scene_module_mode` | 1 map, 2 mission, 3 form | global | Scene 0x05 enter sets 1, scene 0x03 enter sets 2, scene 0x07 enter sets 3. The shared module update and hook branch on it. | 60 | high |
 | `0x801AB870` | `g_mission_state_ptr` | heap pointer | global | state = *(u32*)0x801AB870. The mission mover func_ovlN_801BE4E0 reads the cursor at +0x08 and +0x0C. Read the pointer each run. | 128 | high |
 | `0x8019EE70` | `g_mission_buffer` | 0xC000 bytes, 320x240 | buffer | Scene 0x03 enter allocates the mission render buffer here. | 67 | high |
+| `0x80000400` | `g_framebuffer_a_kseg0` | KSEG0 of 0x000400 | framebuffer | KSEG0 address of the first 320x240 RGBA5551 framebuffer; entry 0 of framebuffer table 0x800A8204. | 48-57 | high |
+| `0x80025C00` | `g_framebuffer_b_kseg0` | KSEG0 of 0x025C00 | framebuffer | KSEG0 address of the second 320x240 RGBA5551 framebuffer; entry 1 of framebuffer table 0x800A8204. | 48-57 | high |
+| `0x8004B400` | `g_framebuffer_c_kseg0` | KSEG0 of 0x04B400 | framebuffer | KSEG0 address of the third 320x240 RGBA5551 framebuffer; entry 2 of framebuffer table 0x800A8204. | 48-57 | high |
+| `0x800A8204` | `g_framebuffer_table` | 3 u32 entries | table | ROM 0x38604 holds {0x80000400, 0x80025C00, 0x8004B400}; read by lw at 0x800A8204 for display and njpeg readback selection. | 48-57 | high |
+| `0x80243E10` | `g_main_heap_first_block` | first heap payload | buffer | First allocated payload block after heap base 0x80243DD0 and two 0x20-byte allocator headers; holds the B5 backdrop header in scene 0x0D and the part-cache queue in scene 0x03. | 50-169 | high |
+| `0x80243E28` | `g_b5_backdrop_pixels` | 0x80243E10 + 0x18 | buffer | Pixel payload of the assembled 320x240 B5 njpeg backdrop in scene 0x0D, 24 bytes past the B5 header at 0x80243E10. | 51-57 | high |
+| `0x800E91D0` | `g_mission_state` | main ELF BSS | struct | Fixed mission-screen state struct pointed to by 0x801AB870 and 0x80213690; +0x08 and +0x0C hold the field cursor f32 coordinates. | 128 | high |
+| `0x80213690` | `g_rec12_mission_state_ptr` | ptr to 0x800E91D0 | global | Record 12 pointer to fixed mission state struct 0x800E91D0; mirrors 0x801AB870. | 115-128 | high |
 <!-- END GENERATED: addresses:memory -->
 
 ## Evidence

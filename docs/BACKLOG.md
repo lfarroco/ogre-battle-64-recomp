@@ -77,8 +77,8 @@ No active deterministic crashes remain. `PLAN.md` item 16 (Item Randomizer save-
 ## 6. Documentation & Reference Layer
 
 ### Register high-frequency guest addresses (`HANDOFF-2026-11-23-session217.md`)
-- **State:** `make docs-stats` reports 157 registered of 2,077 mentioned guest addresses. Top unregistered addresses: `0x80214FA0` (x85), `0x80197B90` (x71), `0x801D0860` (x67), `0x801AD5C0` (x66), `0x80243E28` (x63), `0x80243E10` (x49).
-- **Next step:** Verify and add rows to [reference/addresses.tsv](reference/addresses.tsv) by topic.
+- **State:** `make docs-stats` reports 218 registered of 2,083 mentioned guest addresses (231 total rows in [reference/addresses.tsv](reference/addresses.tsv); top 61 high-frequency addresses including `0x80214FA0`, `0x80197B90`, `0x801D0860`, `0x801AD5C0`, `0x80243E28`, `0x80243E10` are registered).
+- **Next step:** Continue verifying and adding remaining unregistered addresses to [reference/addresses.tsv](reference/addresses.tsv) by topic as subsystems are touched.
 
 ### Split `docs/guides/app-build.md` (`HANDOFF-2026-11-23-session217.md`)
 - **State:** [guides/app-build.md](guides/app-build.md) is 2,953 lines covering build setup, `OGRE_*` knobs, and diagnostics.

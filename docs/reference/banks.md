@@ -154,6 +154,17 @@ those addresses. A frozen screen with no stub in the log can be an
 | `0x80090010` | `dcache_writeback_range` |  | function | Loader bracket for the data range, before the DMA. | 73 | high |
 | `0x80229DDC` | `bank_descriptor_table` | 0x28-byte entries | table | func_ovlB_80221D50 indexes it by D_80193700 and reads ram, rom_start, rom_end, bss and entry. Records 16 and 18 load without a literal loader block. | 73 | medium |
 | `0x80229E88` | `tutorial_mode_table` |  | table | Selects the tutorial mode-2 module (unit U). | 71 | medium |
+| `0x80214FA0` | `g_rec9_arena` | record 9 arena | window | Streamed RAM window for 13 mission/combat/shop/settings banks (units P, Q, R, V, W, Y, Z, AA..AF); loader at 0x801AEFAC loads ROM 0x195430 here. | 68-72 | high |
+| `0x80197B90` | `g_rec0_arena` | shared arena | window | Shared streamed RAM base for records 0, 1, 2, 15, 17 and overlay C (units A, B, D, E); docs/reference/banks.md and tools/guestmap.py. | 7-69 | high |
+| `0x801D0860` | `g_rec10_arena` | record 10 arena | window | Streamed RAM base for unit J (ROM 0x213AE0), unit I closing movie (ROM 0x244770), and unit AH 0xE80 battle fragment (ROM 0x23A370). | 58-82 | high |
+| `0x801AD5C0` | `g_rec7_arena` | record 6/7/10 arena | window | Streamed RAM base for record 6 (unit O, ROM 0x0FA600), record 7 mission bank (unit N, ROM 0x101D00), and record 10 (unit C, ROM 0x1F0A00). | 69-72 | high |
+| `0x8022A860` | `g_rec18_arena` | record 18 arena | window | Streamed RAM base for tutorial mode banks: unit T (ROM 0x1C32D0, 0x5D50) and unit U (ROM 0x1C9020, 0x5020). | 71-73 | high |
+| `0x801E6FD0` | `g_rec10b_arena` | record 10b/10c arena | window | Streamed RAM base for unit X combat bank (ROM 0x22A250, 0x10120) and unit C record 10b (ROM 0x23B1F0, 0x9580). | 72-82 | high |
+| `0x8022ACB0` | `g_rec14d_arena` | record 14a/14d arena | window | Streamed RAM base for unit K chapter animation (ROM 0x286BA0, 0x138F0) and unit L (ROM 0x29A490, 0xE860); DMA at 0x80226A0C. | 59 | high |
+| `0x802258B0` | `g_rec16_arena` | record 14/16 arena | window | Streamed RAM base for record 14 (unit C, ROM 0x281830) and record 16 scene-0x14 module (unit AG, ROM 0x279FF0, 0x7840). | 73 | high |
+| `0x80220F60` | `g_rec18_base` | record 18 | window | Streamed RAM base for unit B record 18 (ROM 0x1BA020, size 0x92B0); also BSS end of record 9. | 67-71 | high |
+| `0x800E9C20` | `g_streamedA_arena` | boot overlay | window | Boot-resident overlay streamedA (ROM 0x03F1B0, size 0x1CD0, code 0x1490, data 0x840); loaded by func_80071EB0. | 7 | high |
+| `0x8016AF80` | `g_streamedB_arena` | boot overlay | window | Boot-resident overlay streamedB (ROM 0x040E80, size 0x25FB0, code 0x1B3B0, data 0xAC00); holds scene registry and dialogue text. | 7 | high |
 <!-- END GENERATED: addresses:banks -->
 
 ## Evidence
