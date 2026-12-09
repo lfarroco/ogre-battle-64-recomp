@@ -1,8 +1,10 @@
 # Developing
 
-Build instructions for the PC port from a fresh clone. The full reference, with
-every `OGRE_*` knob and the diagnostics toolkit, is
-[guides/app-build.md](guides/app-build.md).
+Build instructions for the PC port from a fresh clone. The full reference is
+split across [guides/app-build.md](guides/app-build.md) (build, run, saves,
+controls, overlay, and mods), [guides/env-knobs.md](guides/env-knobs.md) (every
+`OGRE_*` knob), and [guides/diagnostics.md](guides/diagnostics.md) (the
+diagnostics toolkit).
 
 ## Prerequisites
 

@@ -160,7 +160,7 @@ agree) must be `0`. A non-zero `alt` at the first pass of an assembly is the
 stale-backdrop bug; its value names the previous screen.
 
 To inspect the *result*, drive the live console from game state (a wall-clock
-`dump` schedule shifts the tap route) — see `docs/guides/app-build.md` →
+`dump` schedule shifts the tap route) — see `docs/guides/diagnostics.md` →
 `OGRE_NJREAD_LOG`.
 
 ## Open questions (for whoever needs them)

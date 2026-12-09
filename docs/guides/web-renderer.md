@@ -693,8 +693,11 @@ file is ever extracted.
 
 - [app-architecture.md](app-architecture.md): where the app's renderer callback
   sits in the runtime.
-- [app-build.md](app-build.md): `make web`, the `OGRE_*` knobs and the browser
-  build's environment.
+- [app-build.md](app-build.md): `make web` and the browser options overlay.
+- [env-knobs.md](env-knobs.md): the `OGRE_*` knobs and the browser build's
+  query-string environment.
+- [diagnostics.md](diagnostics.md): browser RDRAM dumps, frame comparisons, and
+  renderer diagnostics.
 - [web-probes.md](web-probes.md): the headless browser probes and the scene
   capture routes.
 - [njpeg-backgrounds.md](njpeg-backgrounds.md): the njpeg/S2DEX2 background path

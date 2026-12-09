@@ -37,7 +37,7 @@ the tile's `line` and palette:
 `rect` is the on-screen rectangle, `timg` the image address, `texels` the
 sampled window (width in texels by rows). `OGRE_TEX_TRACE_COLOUR=1` decodes the
 window through the palette and adds `colour: mean N/255 ...`, and prints one
-`BLACK DRAW:` line per black draw. See `docs/guides/app-build.md` for the full
+`BLACK DRAW:` line per black draw. See `docs/guides/env-knobs.md` for the full
 knob set and `tools/ogre_tex_uv.py` for reading a dump.
 
 Two byte-order facts apply when reading a captured image offline:

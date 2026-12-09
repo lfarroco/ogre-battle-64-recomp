@@ -92,7 +92,7 @@ of those two microcodes is served by the stub, so an un-recompiled task produces
 no output ([rsp-microcode.md](../guides/rsp-microcode.md),
 [AGENTS.md](../../AGENTS.md) rule 8). `tools/runlog.py` lists the tasks by type
 and flags a non-gfx task that the stub swallowed. `--check` fails on one
-([app-build.md](../guides/app-build.md) → "`tools/runlog.py`").
+([diagnostics.md](../guides/diagnostics.md) → "`tools/runlog.py`").
 
 ## Recompiling a microcode
 
@@ -112,11 +112,11 @@ checkpoint holds the whole 8 MiB RDRAM image and the runtime's overlay state:
 which recompiled body is mapped at each RAM address. RDRAM alone would restore
 the data and leave the function map on a later bank, so the restored scene would
 run the wrong module's bodies
-([app-build.md](../guides/app-build.md) → "Checkpoints").
+([diagnostics.md](../guides/diagnostics.md) → "Checkpoints").
 
 The file is a header, the overlay-state blob and the RDRAM image. `load` checks
 the magic, version, sizes and checksum and refuses a file from another build
-([app-build.md](../guides/app-build.md) → "Checkpoints").
+([diagnostics.md](../guides/diagnostics.md) → "Checkpoints").
 
 `save` and `load` wrap the file I/O in
 `ultramodern::checkpoint_pause_begin()` and `checkpoint_pause_end()`. Those calls
@@ -128,7 +128,7 @@ release it. Without the park the image tears
 A checkpoint is valid only in the process that wrote it, and only for the same
 binary. The image holds host pointers, and the file carries an FNV-1a hash of the
 running executable, so a rebuild invalidates it
-([app-build.md](../guides/app-build.md) → "Checkpoints"). Save inside a stable
+([diagnostics.md](../guides/diagnostics.md) → "Checkpoints"). Save inside a stable
 scene step, and check that `c` reports that step before `save`. A checkpoint
 taken at a transition restores into the "no step" branch instead of continuing
 the sequence.
@@ -137,7 +137,7 @@ the sequence.
 
 The console is off unless a run asks for it. A command can write guest RAM (`w`)
 or restore a checkpoint (`load`), so a stock run polls no path and reads no
-keyboard ([app-build.md](../guides/app-build.md) → "The live console").
+keyboard ([diagnostics.md](../guides/diagnostics.md) → "The live console").
 `OGRE_LIVE_CONSOLE=1` turns both triggers on. Naming `OGRE_CONSOLE_FILE` or
 `OGRE_CONSOLE_AT_MS` turns on the watched file, and naming `OGRE_KEY_<n>` turns
 on that key.
@@ -147,29 +147,29 @@ lines run and the file is removed, so an external tool can drive a live run.
 `OGRE_CONSOLE_AT_MS` delays every watched-file read until that many milliseconds
 of wall clock have elapsed. The number keys `1`..`9` run
 `OGRE_KEY_1`..`OGRE_KEY_9`, one command per press
-([app-build.md](../guides/app-build.md) → "The live console").
+([diagnostics.md](../guides/diagnostics.md) → "The live console").
 
 The console runs on the main thread. RDRAM is available there, and a
 multi-megabyte write cannot race the game thread
-([app-build.md](../guides/app-build.md) → "The live console"). The commands are
+([diagnostics.md](../guides/diagnostics.md) → "The live console"). The commands are
 `r`/`rh`/`rb`/`rk`, `d`, `f`, `fb`, `s`, `k`, `w`, `c`, `dump` and `save`/`load`.
 `c` reports the scene, pending scene, descriptor and its record mask, step, next
 and spin. `dump` writes the 8 MiB RDRAM image at that instant. The full command
-list is in [app-build.md](../guides/app-build.md) → "The live console".
+list is in [diagnostics.md](../guides/diagnostics.md) → "The live console".
 
 ## Audio and timing
 
 `OGRE_NO_AUDIO=1` skips opening an audio output device. The audio microcode still
 runs, so a result that depends on the audio task is unaffected
 ([AGENTS.md](../../AGENTS.md) rule 14,
-[app-build.md](../guides/app-build.md) → "Scripted runs and diagnostics"). Every
+[env-knobs.md](../guides/env-knobs.md) → "Scripted runs and environment variables"). Every
 game run sets it.
 
 `OGRE_TAP_MS`, `OGRE_EXIT_AFTER_MS` and `OGRE_SPEED` are wall-clock
 ([AGENTS.md](../../AGENTS.md) rule 9). `OGRE_TAP_MS` presses Start for 150 ms out
 of every `n` ms. `OGRE_EXIT_AFTER_MS` prints the last recompiled function and the
 live call chain of every game thread, then exits 0
-([app-build.md](../guides/app-build.md) → "Scripted runs and diagnostics").
+([env-knobs.md](../guides/env-knobs.md) → "Scripted runs and environment variables").
 `OGRE_SPEED=n` scales the emulated clock, so a fixed wall-clock tap point moves
 relative to the game. `OGRE_TRACE_HOOKS=1` slows boot several-fold, so a tap
 schedule tuned at 1x misses the title ([AGENTS.md](../../AGENTS.md) rule 9).

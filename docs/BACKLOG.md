@@ -81,5 +81,4 @@ No active deterministic crashes remain. `PLAN.md` item 16 (Item Randomizer save-
 - **Next step:** Continue verifying and adding remaining unregistered addresses to [reference/addresses.tsv](reference/addresses.tsv) by topic as subsystems are touched.
 
 ### Split `docs/guides/app-build.md` (`HANDOFF-2026-11-23-session217.md`)
-- **State:** [guides/app-build.md](guides/app-build.md) is 2,953 lines covering build setup, `OGRE_*` knobs, and diagnostics.
-- **Next step:** Split into build, knobs, and diagnostics guides and update links.
+- **State:** Closed. Split [guides/app-build.md](guides/app-build.md) (1,688 lines) into build/run, [guides/env-knobs.md](guides/env-knobs.md) (413 lines), and [guides/diagnostics.md](guides/diagnostics.md) (900 lines), and updated links across `AGENTS.md`, `docs/README.md`, and `docs/guides/*` (`make docs-check` passing).

@@ -12,7 +12,7 @@ is a *fact about the game's own output*, not a bug you can fix by editing it.
 This guide records what mature emulators do differently, which of those
 mechanisms this port already has, and the short checklist that would have
 answered the map screen in an hour. Companion docs: `docs/guides/rsp-microcode.md`
-(LLE of one ucode), `docs/guides/app-build.md` (the diagnostics toolkit).
+(LLE of one ucode), `docs/guides/diagnostics.md` (the diagnostics toolkit).
 
 ## 1. The three pillars, and where the port stands
 

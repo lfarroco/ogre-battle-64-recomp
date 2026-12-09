@@ -35,6 +35,8 @@ works; this tree holds the detail.
 | How is a display list identified? | [`gbi.md`](gbi.md) |
 | What does this word mean? | [`glossary.md`](glossary.md) |
 | How do I build or run the port? | [`docs/guides/app-build.md`](../guides/app-build.md) |
+| Which `OGRE_*` knobs exist? | [`docs/guides/env-knobs.md`](../guides/env-knobs.md) |
+| How do I capture frames, dumps, or checkpoints? | [`docs/guides/diagnostics.md`](../guides/diagnostics.md) |
 
 ## The address registry
 

@@ -456,7 +456,7 @@ an integer multiple of the drawing buffer (`[GFX-PRESENT] canvas resized to
 of the buffer is written by the present blit (session 160), so `inset: 1` crops
 only the element's border. `tools/web_frame_cmp.py` turns a screenshot back into drawing-buffer
 pixels for a comparison against a native `OGRE_CAPTURE_TARGET` capture
-(`docs/guides/app-build.md` -> "Comparing a browser frame with a native
+(`docs/guides/diagnostics.md` -> "Comparing a browser frame with a native
 capture").
 
 ### Configuration

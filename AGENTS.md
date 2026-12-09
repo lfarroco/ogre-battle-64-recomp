@@ -14,7 +14,9 @@ Companion docs:
   docs-check` verifies the tree; `make docs-find Q=0x…` searches it.
 - `docs/DECISIONS.md` — decision log.
 - `docs/HANDOFF-*.md` — per-session record; the newest number wins.
-- `docs/guides/app-build.md` — build, run, and every `OGRE_*` knob.
+- `docs/guides/app-build.md` — build, run, saves, controls, overlay, and mods.
+- `docs/guides/env-knobs.md` — every `OGRE_*` environment knob and runtime flag.
+- `docs/guides/diagnostics.md` — diagnostics toolkit, live console, checkpoints, RDRAM dumps, and watchpoints.
 - `docs/guides/emulator-first.md` — read this before interpreting a display list:
   what an emulator does differently, the five-check faithfulness list, how to hash
   a ucode into the GBI database, and how to borrow a reference emulator. See
@@ -89,7 +91,7 @@ A previous session's prose is a lead. Verify it before repeating it.
   `mips-linux-gnu-objdump -d build/bankC.elf --start-address=… --stop-address=…`
   (also `build/ogrebattle64.elf` and `build/bank{A,C,D,E}.elf`). Read the raw ROM
   bytes when endianness or mapping is in question; the byte-order note is in
-  `docs/guides/app-build.md`.
+  `docs/guides/diagnostics.md`.
 - Never trust generated C alone for control flow. The recompiler expands jump
   tables, splits functions and emits fall-through calls. `BankCFuncs/` and
   `RecompiledFuncs/` are generated and gitignored, so a fact read there may come
@@ -155,7 +157,7 @@ wrong half of a function. Check these first.
   seconds what session 45 spent five sessions on.
 - **Use the toolkit instead of writing another throwaway script** (session 46
   built it because those scripts cost hours). All of it is documented in
-  `docs/guides/app-build.md` → "Diagnostics toolkit".
+  `docs/guides/diagnostics.md`.
   - `tools/runlog.py <run.log>` — one screen: scene timeline, RSP tasks by type
     (including any non-gfx task the stub swallows), bank loads and problems.
     `--check` turns it into an assertion.
@@ -202,7 +204,7 @@ wrong half of a function. Check these first.
   then read the `[console]` lines from the run's stdout. Keys `1`..`9` work with
   `OGRE_KEY_<n>` bound. Commands: `r`/`rh`/`rb`/`rk`, `d`, `f`, `fb`, `s`, `k`
   (checksum for A/B), `w` (a real write), `c` (scene/descriptor/mask/step),
-  `dump`, `save`/`load`. See `docs/guides/app-build.md` → "The live console".
+  `dump`, `save`/`load`. See `docs/guides/diagnostics.md` → "The live console".
 - **`save`/`load` are checkpoints** (session 58), and replaying a scripted path is
   the slowest part of a test. `save` writes the whole RDRAM image plus the
   runtime's overlay state: which recompiled body is mapped at each RAM address.
@@ -213,7 +215,7 @@ wrong half of a function. Check these first.
   native threads; without it the image tears (session 58's first attempts wrote a
   checkpoint whose own checksum did not match its bytes). A checkpoint is valid
   only for the process and binary that wrote it. One pair at the cathedral
-  replaces a 45 s opening replay. See `docs/guides/app-build.md` →
+  replaces a 45 s opening replay. See `docs/guides/diagnostics.md` →
   "Checkpoints".
 - Chunk-DMA records may never be DMA'd at all (the `0xD0` gap), and record BSS
   must be zeroed on load (`func_ovlE_…`; see `load_function_bank` and `RAM_END` in
@@ -241,7 +243,7 @@ An A/B run must change exactly one thing, or the result cannot be interpreted.
   with `tools/rdram.py` (`word`/`half`/`byte`/`string`/`hexdump`/`find`/`ptr`),
   which implements the byte-order rules: words are little-endian at
   `addr - 0x80000000`, and logical bytes are XOR-3. See
-  `docs/guides/app-build.md`.
+  `docs/guides/diagnostics.md`.
 
 ## 7. Do not fabricate state to get past a crash
 
@@ -453,7 +455,7 @@ for `console::`.
 - The browser build takes the environment knobs from the page's query string
   (`OGRE_SCENE`, `OGRE_TAP_MS`, `OGRE_TAP_BUTTON`, `OGRE_S2D_TRACE`, ...), so a
   scene is reached with a URL instead of a throwaway Playwright script. See
-  `docs/guides/app-build.md` -> "The browser build reads the same environment
+  `docs/guides/env-knobs.md` -> "The browser build reads the same environment
   knobs".
 
 ---
