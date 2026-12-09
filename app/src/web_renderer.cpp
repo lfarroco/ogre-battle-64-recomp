@@ -2738,43 +2738,19 @@ class WebGLRenderer final : public ultramodern::renderer::RendererContext {
         if (rdram_ == nullptr) {
             return;
         }
-        // Scratch memory must stay inside the low 32 MiB *and* below the point
-        // where resolve_address() starts reading the top nibble as a segment
-        // index (RT64 fromSegmented). At 0x1FE00000 the texture address resolved
-        // through segment 15 (base 0) to 0x00E01000 - zeroed memory - so the
-        // synthetic rect drew black. 12 MiB is above the N64's 8 MiB expansion
-        // and inside segment 0.
-        constexpr uint32_t kDlOff = 0x00C00000;   // scratch DL area (unused)
-        constexpr uint32_t kTexOff = 0x00C01000;  // 2x2 RGBA16 texture
-        // Scratch colour image for the framebuffer-as-texture control (debug
-        // flag bit 5): 320x240 RGBA16 is 0x25800 bytes, so it runs to
-        // 0x00C27800. The row control (debug flag bit 6) uses a second image
-        // after it, at 0x00C28000, because the two controls need separate drawn
-        // row ranges: one image's drawn rows are the union of every draw into
-        // it.
-        constexpr uint32_t kFbOff = 0x00C02000;
-        constexpr uint32_t kFb2Off = 0x00C28000;
-        // The depth control (debug flag bit 7) needs its own target: 320x240
-        // RGBA16 is 0x25800 bytes, so it sits after kFb2Off's image
-        // (0x00C28000..0x00C4D800) at 0x00C4E000. Its depth image address is a
-        // scratch guest address with no GL meaning; it exists so the
-        // G_SETZIMG path and the `[GFX-DEPTH]` census are exercised.
-        constexpr uint32_t kFbDepthOff = 0x00C4E000;
-        constexpr uint32_t kFbDepthZOff = 0x00C74000;
-        constexpr uint32_t kMtxOff = 0x00C76000;    // the control's scale matrix
-        constexpr uint32_t kVtxNearOff = 0x00C76040;  // 3 vertices, z = -16384
-        constexpr uint32_t kVtxFarOff = 0x00C76080;   // 3 vertices, z = +16384
-        // The alpha-compare control (debug flag bit 9) needs its own target
-        // (320x240 RGBA16 = 0x25800 bytes, so 0x00C78000..0x00C9D800) and a 2x2
-        // IA16 texture after it.
-        constexpr uint32_t kFbAcOff = 0x00C78000;
-        constexpr uint32_t kAcTexOff = 0x00CA0000;
-        // The writeback-dither control (debug flag bit 10) needs two 320x240
-        // RGBA16 targets, one drawn with G_CD_MAGICSQ and one with
-        // G_CD_DISABLE. They sit after the alpha control's target and texture:
-        // 0x00CC0000..0x00CE5800 and 0x00CF0000..0x00D15800.
-        constexpr uint32_t kFbDitherOnOff = 0x00CC0000;
-        constexpr uint32_t kFbDitherOffOff = 0x00CF0000;
+        constexpr uint32_t kDlOff = 0x00500000;
+        constexpr uint32_t kTexOff = 0x00501000;
+        constexpr uint32_t kFbOff = 0x00502000;
+        constexpr uint32_t kFb2Off = 0x00528000;
+        constexpr uint32_t kFbDepthOff = 0x0054E000;
+        constexpr uint32_t kFbDepthZOff = 0x00574000;
+        constexpr uint32_t kMtxOff = 0x00576000;
+        constexpr uint32_t kVtxNearOff = 0x00576040;
+        constexpr uint32_t kVtxFarOff = 0x00576080;
+        constexpr uint32_t kFbAcOff = 0x00578000;
+        constexpr uint32_t kAcTexOff = 0x005A0000;
+        constexpr uint32_t kFbDitherOnOff = 0x005C0000;
+        constexpr uint32_t kFbDitherOffOff = 0x005F0000;
 
         auto put32 = [this](uint32_t off, uint32_t v) {
             // rdram stores words byte-reversed (runtime MEM_W convention).

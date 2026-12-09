@@ -65,9 +65,10 @@ No active deterministic crashes remain. `PLAN.md` item 16 (Item Randomizer save-
 - **State:** `RECOMP_PATCH` on `func_80074834` is registered and injected in wasm, but loading a suspend save and verifying SRAM `0x30B0` remains intact has not been played through in the browser.
 - **Evidence:** [HANDOFF-2026-11-23-session216.md](HANDOFF-2026-11-23-session216.md).
 
-### Browser `testdraw` scratch address and tutorial-field overlay (`PLAN.md` items 8(y), 22)
-- **Next step:** Move `testdraw`'s scratch below 8 MiB RDRAM so its positive control passes on a fresh build. Investigate why the whole-field overlay (`comb=FCFF99FF`, 64x64 CI8 tile `0x37E5A8`) contributes alpha ~0 on the tutorial field.
-- **Evidence:** [HANDOFF-2026-10-31-session207.md](HANDOFF-2026-10-31-session207.md), [HANDOFF-2026-10-26-session201.md](HANDOFF-2026-10-26-session201.md).
+### Browser tutorial-field overlay (`PLAN.md` item 8(y))
+- **State:** `testdraw`'s scratch range was moved below 8 MiB RDRAM (`0x00500000..0x00615800`) in session 224 ([HANDOFF-2026-12-09-session224.md](HANDOFF-2026-12-09-session224.md)), and `testdraw.cjs --flags 1024 --expect-dither` passes.
+- **Next step:** Investigate why the whole-field overlay (`comb=FCFF99FF`, 64x64 CI8 tile `0x37E5A8`) contributes alpha ~0 on the tutorial field.
+- **Evidence:** [HANDOFF-2026-10-31-session207.md](HANDOFF-2026-10-31-session207.md), [HANDOFF-2026-10-26-session201.md](HANDOFF-2026-10-26-session201.md), [HANDOFF-2026-12-09-session224.md](HANDOFF-2026-12-09-session224.md).
 
 ### Browser 3D widescreen capture and deployed site check (`PLAN.md` items 21, 24)
 - **Next step:** Capture the 3D widescreen frame on an idle host (mission/dialogue route), and re-verify the deployed GitHub Pages bundle after session 219's `dist-web/` rebuild.
