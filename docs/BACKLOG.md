@@ -35,8 +35,8 @@ No active deterministic crashes remain. `PLAN.md` item 16 (Item Randomizer save-
 - **Evidence:** [HANDOFF-2026-10-01-session116.md](HANDOFF-2026-10-01-session116.md).
 
 ### Native `RESTART GAME` verification in RT64/Metal (`PLAN.md` item 25)
-- **Symptom:** `RESTART GAME` is verified on `build-null` (`SDL_VIDEODRIVER=dummy`) only.
-- **Next step:** Verify the relaunch path in the real RT64/Metal window on macOS and on Windows (`_wspawnv`).
+- **State:** Verified on macOS RT64/Metal (`build-app`, `OGRE_OVERLAY_AT_MS=10000 OGRE_OVERLAY_TAB=main OGRE_OVERLAY_KEYS="down,return"`): generation 1 tore down RT64/Metal/SDL cleanly (`rc=0`), spawned generation 2 via `posix_spawn`, and generation 2 re-initialized RT64/Metal and rendered scene `0x04` display lists with no crash log.
+- **Next step:** Verify the relaunch path on Windows (`_wspawnv`).
 - **Evidence:** [HANDOFF-2026-11-02-session212.md](HANDOFF-2026-11-02-session212.md).
 
 ## 4. Features, Modding & Static Coverage
