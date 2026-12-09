@@ -9,6 +9,7 @@
 // RecompFrontend UI / texture-pack / mod wiring).
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <cstdint>
@@ -22,11 +23,13 @@
 #include "hle/rt64_application.h"
 #include "shared/rt64_f3d_defines.h"
 
+#include "librecomp/game.hpp"
 #include "ultramodern/renderer_context.hpp"
 #include "ultramodern/ultramodern.hpp"
 
 #include "renderer.hpp"
 #include "gbi.hpp"
+#include "launcher.hpp"
 #include "ram_key.hpp"
 #include "sdl_platform.hpp"
 #include "widescreen.hpp"
@@ -65,6 +68,152 @@ void dummy_check_interrupts() {}
 void ensure_dir(const std::string& path) {
     std::error_code ec;
     std::filesystem::create_directories(path, ec);
+}
+
+bool tex_pack_disabled() {
+    const char* value = std::getenv("OGRE_TEX_PACK");
+    if (value == nullptr) {
+        return false;
+    }
+    return std::strcmp(value, "0") == 0 || std::strcmp(value, "off") == 0 ||
+           std::strcmp(value, "false") == 0 || std::strcmp(value, "no") == 0;
+}
+
+bool is_tex_archive_extension(const std::filesystem::path& path) {
+    std::string ext = path.extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    return ext == ".rtz" || ext == ".zip";
+}
+
+std::filesystem::path canonical_key(const std::filesystem::path& path) {
+    std::error_code ec;
+    std::filesystem::path resolved = std::filesystem::weakly_canonical(path, ec);
+    return ec ? path.lexically_normal() : resolved;
+}
+
+void collect_tex_packs_from_root(
+    const std::filesystem::path& root,
+    std::vector<std::filesystem::path>& seen,
+    std::vector<RT64::ReplacementDirectory>& out) {
+    std::error_code ec;
+    if (!std::filesystem::is_directory(root, ec) || ec) {
+        return;
+    }
+
+    auto append_unique = [&](const std::filesystem::path& entry) {
+        const std::filesystem::path key = canonical_key(entry);
+        if (std::find(seen.begin(), seen.end(), key) == seen.end()) {
+            seen.push_back(key);
+            out.emplace_back(entry);
+        }
+    };
+
+    if (std::filesystem::is_regular_file(root / "rt64.json", ec) && !ec) {
+        append_unique(root);
+    }
+
+    std::vector<std::filesystem::path> children;
+    ec.clear();
+    for (std::filesystem::directory_iterator it(root, ec); !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
+        const std::filesystem::path child = it->path();
+        std::error_code entry_ec;
+        if (std::filesystem::is_directory(child, entry_ec) && !entry_ec) {
+            if (std::filesystem::is_regular_file(child / "rt64.json", entry_ec) && !entry_ec) {
+                children.push_back(child);
+            }
+        } else if (std::filesystem::is_regular_file(child, entry_ec) && !entry_ec) {
+            if (is_tex_archive_extension(child)) {
+                children.push_back(child);
+            }
+        }
+    }
+
+    std::sort(children.begin(), children.end(), [](const std::filesystem::path& a, const std::filesystem::path& b) {
+        return a.filename().string() < b.filename().string();
+    });
+
+    for (const std::filesystem::path& child : children) {
+        append_unique(child);
+    }
+}
+
+void load_rt64_texture_packs(RT64::TextureCache* texture_cache) {
+    if (texture_cache == nullptr) {
+        return;
+    }
+
+    if (tex_pack_disabled()) {
+        fprintf(stderr, "[rt64-tex] disabled (OGRE_TEX_PACK=%s)\n", std::getenv("OGRE_TEX_PACK"));
+        fflush(stderr);
+        return;
+    }
+
+    std::vector<RT64::ReplacementDirectory> dirs;
+    std::vector<std::filesystem::path> seen;
+
+    if (const char* env_dir = std::getenv("OGRE_TEX_DIR"); env_dir != nullptr && env_dir[0] != '\0') {
+        const std::filesystem::path explicit_path(env_dir);
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(explicit_path, ec) && !ec) {
+            dirs.emplace_back(explicit_path);
+        } else if (std::filesystem::is_directory(explicit_path, ec) && !ec) {
+            collect_tex_packs_from_root(explicit_path, seen, dirs);
+            if (dirs.empty()) {
+                fprintf(stderr, "[rt64-tex] no texture pack found in OGRE_TEX_DIR: %s\n", env_dir);
+                fflush(stderr);
+                return;
+            }
+        } else {
+            fprintf(stderr, "[rt64-tex] OGRE_TEX_DIR not found: %s\n", env_dir);
+            fflush(stderr);
+            return;
+        }
+    } else {
+        std::vector<std::filesystem::path> roots;
+        std::vector<std::filesystem::path> seen_roots;
+        auto add_root = [&](const std::filesystem::path& root) {
+            if (root.empty()) {
+                return;
+            }
+            const std::filesystem::path key = canonical_key(root);
+            if (std::find(seen_roots.begin(), seen_roots.end(), key) == seen_roots.end()) {
+                seen_roots.push_back(key);
+                roots.push_back(root);
+            }
+        };
+
+        const std::filesystem::path config_path = recomp::get_config_path();
+        if (!config_path.empty()) {
+            add_root(config_path / "mods" / "textures");
+        }
+        const std::filesystem::path exe_dir = executable_directory();
+        if (!exe_dir.empty()) {
+            add_root(exe_dir / "mods" / "textures");
+        }
+        std::error_code ec;
+        const std::filesystem::path cwd = std::filesystem::current_path(ec);
+        if (!ec && !cwd.empty()) {
+            add_root(cwd / "mods" / "textures");
+        }
+
+        for (const std::filesystem::path& root : roots) {
+            collect_tex_packs_from_root(root, seen, dirs);
+        }
+    }
+
+    if (dirs.empty()) {
+        return;
+    }
+
+    const bool ok = texture_cache->loadReplacementDirectories(dirs);
+    fprintf(stderr, "[rt64-tex] loadReplacementDirectories(%zu pack(s)): %s\n",
+            dirs.size(), ok ? "ok" : "failed");
+    for (const RT64::ReplacementDirectory& dir : dirs) {
+        fprintf(stderr, "[rt64-tex]   %s\n", dir.dirOrZipPath.string().c_str());
+    }
+    fflush(stderr);
 }
 
 // --- ultramodern GraphicsConfig -> RT64 config mappers -------------------
@@ -1457,6 +1606,10 @@ class RT64Renderer final : public ultramodern::renderer::RendererContext {
             fprintf(stderr, "[renderer] RT64 setup failed (rt64 api=%d)\n", static_cast<int>(app_->chosenGraphicsAPI));
             app_ = nullptr;
             return;
+        }
+
+        if (app_->textureCache != nullptr) {
+            load_rt64_texture_packs(app_->textureCache.get());
         }
 
         // Fix the Organize Screen's DEF/MDEF "extra digit": RT64's "Fix LR with
