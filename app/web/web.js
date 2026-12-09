@@ -1443,9 +1443,7 @@
   }
 
   function moduleReady() {
-    // Runtime is ready once the FS + heap are wired up. (Module.calledRun does
-    // not exist in this emscripten's glue.)
-    return !!(Module && Module.FS && Module.HEAPU8 && Module.HEAPU8.buffer);
+    return !!(Module && Module.ogreRuntimeInitialized && Module.FS && Module.HEAPU8 && Module.HEAPU8.buffer);
   }
 
   function whenModuleReady(cb) {
@@ -1455,6 +1453,7 @@
     }
     var prev = Module.onRuntimeInitialized;
     Module.onRuntimeInitialized = function () {
+      Module.ogreRuntimeInitialized = true;
       if (typeof prev === "function") {
         prev();
       }

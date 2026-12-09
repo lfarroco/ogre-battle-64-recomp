@@ -62,7 +62,7 @@ No active deterministic crashes remain. `PLAN.md` item 16 (Item Randomizer save-
 ## 5. Browser (WebAssembly) Follow-ups
 
 ### Verify `permanent-suspend` mod in the browser (`PLAN.md` item 26)
-- **State:** `RECOMP_PATCH` on `func_80074834` is registered and injected in wasm, but loading a suspend save and verifying SRAM `0x30B0` remains intact has not been played through in the browser.
+- **State:** Closed. Verified via `node debug/probes/permanent_suspend.cjs` (headless and `--headed`): Run A (vanilla) blanks `0x30B0..0x30B3` to `00 00 00 00` (`4/32768` bytes changed); Run B (`ogre_permanent_suspend` enabled) reaches `0x0012 -> 0x0003` and keeps `0x30B0..0x30BB` at `98 da 84 20 51 75 65 73 74 4f 47 33` (`0/32768` bytes changed vs `assets/escort_suspend.bin`). Also fixed a startup race in `app/web/index.html` and `app/web/web.js` where `moduleReady()` fired before `onRuntimeInitialized` ran `__wasm_call_ctors` (10/10 sequential loads clean).
 - **Evidence:** [HANDOFF-2026-11-23-session216.md](HANDOFF-2026-11-23-session216.md).
 
 ### Browser tutorial-field overlay (`PLAN.md` item 8(y))

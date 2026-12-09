@@ -1156,7 +1156,9 @@
   })();
 
   var Module = {
+    ogreRuntimeInitialized: false,
     onRuntimeInitialized: function () {
+      Module.ogreRuntimeInitialized = true;
       window.ogreLog.append("[web] WASM runtime initialized. Select a ROM to begin.");
     },
     print: function (text) {
