@@ -9,6 +9,7 @@
 // RecompFrontend UI / texture-pack / mod wiring).
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cstdio>
@@ -39,6 +40,8 @@ namespace ogre {
 extern "C" uint8_t* ultramodern_get_rdram_base();
 
 namespace {
+
+std::atomic<uint32_t> g_display_list_count{0};
 
 // RSP DMEM/IMEM and the RDP FIFO registers RT64's Application::Core expects.
 // The game's RSP task code is reimplemented by the runtime / RT64, so these
@@ -1732,6 +1735,7 @@ class RT64Renderer final : public ultramodern::renderer::RendererContext {
         app_->interpreter->loadUCodeGBI(task->t.ucode & 0x3FFFFFF, task->t.ucode_data & 0x3FFFFFF, true);
 
         ++dl_count_;
+        g_display_list_count.fetch_add(1, std::memory_order_relaxed);
         const auto dl_begin = std::chrono::high_resolution_clock::now();
         // Wall time between submissions plus the recompiled-function entries the
         // game spent on the frame: a frame that takes 2 s because it executes
@@ -2204,6 +2208,10 @@ class RT64Renderer final : public ultramodern::renderer::RendererContext {
 // ask RT64 to bring RDRAM up to date before it reads a framebuffer with the CPU
 // (see RT64::State::syncFramebuffers and tools/njpeg_readback.py).
 static RT64Renderer* g_renderer = nullptr;
+
+uint32_t display_list_count() {
+    return g_display_list_count.load(std::memory_order_relaxed);
+}
 
 std::unique_ptr<ultramodern::renderer::RendererContext> create_renderer(
     uint8_t* rdram, ultramodern::renderer::WindowHandle window_handle, bool developer_mode) {

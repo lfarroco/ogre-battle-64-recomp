@@ -12,4 +12,8 @@ namespace ogre {
 std::unique_ptr<ultramodern::renderer::RendererContext> create_renderer(
     uint8_t* rdram, ultramodern::renderer::WindowHandle window_handle, bool developer_mode);
 
+#if !defined(__EMSCRIPTEN__)
+uint32_t display_list_count();
+#endif
+
 }  // namespace ogre

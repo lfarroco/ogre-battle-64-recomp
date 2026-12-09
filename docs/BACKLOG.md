@@ -31,7 +31,8 @@ No active deterministic crashes remain. `PLAN.md` item 16 (Item Randomizer save-
 - **Evidence:** [HANDOFF-2026-09-30-session119.md](HANDOFF-2026-09-30-session119.md).
 
 ### Windows periodic-hitch confirmation and hang dump (`PLAN.md` item 11)
-- **Next step:** Measure `OGRE_DL_TRACE=1` on Windows with `OGRE_SNAP` unset vs `OGRE_SNAP=1`. Add a frame-counter-triggered hang dump at zero periodic cost.
+- **State:** Frame-counter-triggered hang dump (`OGRE_HANG_DUMP_MS`, default `5000` ms, `0` disables) is implemented in `app/src/main.cpp` and `app/src/renderer.cpp`/`null_renderer.cpp` at zero periodic cost (lock-free `ogre::display_list_count()` fast path, one-shot `ultramodern::debug_dump_queue_snapshot` on stall), verified on `build-app` and `build-null`.
+- **Next step:** Measure `OGRE_DL_TRACE=1` on Windows with `OGRE_SNAP` unset vs `OGRE_SNAP=1`.
 - **Evidence:** [HANDOFF-2026-10-01-session116.md](HANDOFF-2026-10-01-session116.md).
 
 ### Native `RESTART GAME` verification in RT64/Metal (`PLAN.md` item 25)

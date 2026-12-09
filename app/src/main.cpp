@@ -11,6 +11,7 @@
 // The main thread stays in recomp::start's loop, pumping SDL events via the
 // update_gfx callback until ultramodern::quit() is requested.
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <csignal>
@@ -231,9 +232,67 @@ bool g_restart_requested = false;
 #endif
 }
 
+int64_t hang_dump_threshold_ms() {
+    const char* value = getenv("OGRE_HANG_DUMP_MS");
+    if (value == nullptr || value[0] == '\0') {
+        return 5000;
+    }
+    if (strcmp(value, "0") == 0 || strcmp(value, "off") == 0 || strcmp(value, "false") == 0 ||
+        strcmp(value, "no") == 0) {
+        return 0;
+    }
+    char* end = nullptr;
+    const long long parsed = strtoll(value, &end, 10);
+    return (end != value && parsed > 0) ? static_cast<int64_t>(parsed) : 0;
+}
+
+void poll_hang_dump() {
+    static const int64_t threshold_ms = hang_dump_threshold_ms();
+    if (threshold_ms <= 0) {
+        return;
+    }
+    static uint32_t last_count = 0;
+    static int64_t last_advance_ms = 0;
+    static bool dumped = false;
+    static std::atomic<bool> in_flight{false};
+
+    const uint32_t cur = ogre::display_list_count();
+    if (cur == 0) {
+        return;
+    }
+    const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                               std::chrono::steady_clock::now().time_since_epoch())
+                               .count();
+    if (cur != last_count) {
+        last_count = cur;
+        last_advance_ms = now_ms;
+        dumped = false;
+        return;
+    }
+    const int64_t elapsed_ms = now_ms - last_advance_ms;
+    if (!dumped && elapsed_ms >= threshold_ms) {
+        dumped = true;
+        if (!in_flight.exchange(true, std::memory_order_acq_rel)) {
+            std::thread([elapsed_ms, cur]() {
+                fprintf(stderr,
+                        "[hang-dump] no display list for %lldms (dl=%u), dumping queue snapshot\n",
+                        static_cast<long long>(elapsed_ms), cur);
+                fflush(stderr);
+                if (uint8_t* rdram = ultramodern::get_rdram_base()) {
+                    ultramodern::debug_dump_queue_snapshot(rdram);
+                }
+                fflush(stdout);
+                fflush(stderr);
+                in_flight.store(false, std::memory_order_release);
+            }).detach();
+        }
+    }
+}
+
 }  // namespace
 
 static void update_gfx(void*) {
+    poll_hang_dump();
     // OGRE_SCENE=<name|hex>: boot straight into a screen (see bank_overlays.cpp).
     // Polled here because this callback runs once per frame.
     ogre::poll_scene();

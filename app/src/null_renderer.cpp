@@ -32,6 +32,8 @@ namespace ogre {
 
 namespace {
 
+std::atomic<uint32_t> g_display_list_count{0};
+
 // Aggregate analyzer state. send_dl runs on the runtime's gfx thread; the web
 // page reads it from the JS main thread via ogre_gfx_stats(), so both the
 // stats and the snapshot buffer are mutex-guarded.
@@ -63,6 +65,7 @@ class NullRenderer final : public ultramodern::renderer::RendererContext {
 
     void send_dl(const OSTask* task) override {
         const unsigned frame = ++display_list_count_;
+        g_display_list_count.fetch_add(1, std::memory_order_relaxed);
 
         // Run the F3DEX2 workload analyzer (plan §15, milestone 6).
         if (rdram_ != nullptr) {
@@ -137,6 +140,10 @@ class NullRenderer final : public ultramodern::renderer::RendererContext {
 NullRenderer* g_active_renderer = nullptr;
 
 }  // namespace
+
+uint32_t display_list_count() {
+    return g_display_list_count.load(std::memory_order_relaxed);
+}
 
 std::unique_ptr<ultramodern::renderer::RendererContext> create_renderer(
     uint8_t* rdram, ultramodern::renderer::WindowHandle window_handle, bool developer_mode) {
