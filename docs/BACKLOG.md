@@ -17,8 +17,8 @@ No active deterministic crashes remain. `PLAN.md` item 16 (Item Randomizer save-
 - **Evidence:** [HANDOFF-2026-09-19-session86.md](HANDOFF-2026-09-19-session86.md) §5, [HANDOFF-2026-09-19-session85.md](HANDOFF-2026-09-19-session85.md) §8.
 
 ### RESOLUTION and MSAA visual artifacts (`PLAN.md` item 14)
-- **Symptom:** Both settings reach RT64, but player runs showed uncharacterised visual artifacts. Both ship gated behind `OGRE_DISPLAY_EXPERIMENTS=1`.
-- **Next step:** Capture an A/B of a named screen at native vs `2x` resolution and MSAA off vs `4x`.
+- **State:** A/B captured on macOS RT64/Metal (`build-app`, `OGRE_DISPLAY_EXPERIMENTS=1`) across five screens (`0x04`, `0x12`, `0x03` briefing, `0x02` cathedral, live `0x03` field) for `native`/`2x` x `off`/`4x` MSAA: zero corruption or seam artifacts reproduced. Session 213 (`8f9c355`) changed `upscale2D` from `ScaledOnly` to `Original`, which resolves session 121's stretched-`G_TEXRECT` seam slivers; `MSAA 4x` reduces the 1-px inner border gap on the `0x03` Note box.
+- **Next step:** Confirm on Windows/Vulkan/D3D12 (or with player testing) before removing the `OGRE_DISPLAY_EXPERIMENTS=1` gate.
 - **Evidence:** [HANDOFF-2026-10-01-session121.md](HANDOFF-2026-10-01-session121.md).
 
 ## 3. Release Hygiene, Diagnostics & Audio
