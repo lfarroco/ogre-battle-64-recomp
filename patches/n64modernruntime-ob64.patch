@@ -154,7 +154,7 @@ index 37556bd..855fe9c 100644
          std::filesystem::path get_mods_directory();
          std::optional<ModDetails> get_details_for_mod(const std::string& mod_id);
 diff --git a/librecomp/include/librecomp/overlays.hpp b/librecomp/include/librecomp/overlays.hpp
-index 35703bd..be20d5b 100644
+index 35703bd..c725422 100644
 --- a/librecomp/include/librecomp/overlays.hpp
 +++ b/librecomp/include/librecomp/overlays.hpp
 @@ -6,6 +6,7 @@
@@ -181,7 +181,7 @@ index 35703bd..be20d5b 100644
          recomp_func_t* get_base_export(const std::string& export_name);
          recomp_func_ext_t* get_ext_base_export(const std::string& export_name);
          size_t get_base_event_index(const std::string& event_name);
-@@ -45,6 +55,59 @@ namespace recomp {
+@@ -45,6 +55,72 @@ namespace recomp {
  
          void add_loaded_function(int32_t ram_addr, recomp_func_t* func);
  
@@ -201,7 +201,20 @@ index 35703bd..be20d5b 100644
 +        struct BankFunctionEntry {
 +            int32_t ram_addr;
 +            recomp_func_t* func;
++            uint32_t rom_size;
 +        };
++
++        struct BankHookSectionEntry {
++            uint32_t rom_addr;
++            int32_t ram_addr;
++            uint32_t size;
++            const BankFunctionEntry* funcs;
++            size_t num_funcs;
++        };
++
++        void register_bank_hook_sections(const BankHookSectionEntry* sections, size_t count);
++        const BankHookSectionEntry* get_bank_hook_section_by_rom(uint32_t rom_addr);
++        bool get_bank_func_entry_by_rom_offset(uint32_t rom_addr, uint32_t function_offset, FuncEntry& func_out);
 +
 +        void load_function_bank(uint32_t rom_start, int32_t ram_addr, uint32_t size, const BankFunctionEntry* funcs, size_t count);
 +        // Keyed by ROM start, not RAM: different records are different banks of
@@ -406,7 +419,7 @@ index 04b67e3..a174266 100644
          auto storage_json = config_json.find("storage");
          if (storage_json == config_json.end()) {
 diff --git a/librecomp/src/mods.cpp b/librecomp/src/mods.cpp
-index 0f7de83..06e628a 100644
+index 0f7de83..77e3fe1 100644
 --- a/librecomp/src/mods.cpp
 +++ b/librecomp/src/mods.cpp
 @@ -74,6 +74,10 @@ bool get_to_vec(const nlohmann::json& val, std::vector<T2>& out) {
@@ -652,7 +665,94 @@ index 0f7de83..06e628a 100644
          }
      }
  
-@@ -2367,9 +2535,52 @@ recomp::mods::CodeModLoadError recomp::mods::ModContext::load_mod_code(uint8_t*
+@@ -1842,6 +2010,7 @@ std::vector<recomp::mods::ModLoadErrorDetails> build_regen_list(
+     uint32_t cur_section_rom = 0xFFFFFFFF;
+     uint32_t cur_section_vram = 0xFFFFFFFF;
+     uint16_t cur_section_index = 0xFFFF;
++    bool cur_section_is_bank = false;
+     uint32_t cur_function_vram = 0xFFFFFFFF;
+     std::span<const RelocEntry> cur_section_relocs = {};
+     size_t cur_section_reloc_index = 0;
+@@ -1857,29 +2026,40 @@ std::vector<recomp::mods::ModLoadErrorDetails> build_regen_list(
+         size_t cur_hook_slot_index = cur_hook.second;
+     
+         if (cur_hook_def.section_rom != cur_section_rom) {
+-            // Get the index of the section.
+             auto find_section_it = section_vrom_map.find(cur_hook_def.section_rom);
+-            if (find_section_it == section_vrom_map.end()) {
+-                std::stringstream error_param_stream{};
+-                error_param_stream << std::hex <<
+-                    "section: 0x" << cur_hook_def.section_rom <<
+-                    " func: 0x" << std::setfill('0') << std::setw(8) << cur_hook_def.function_vram;
+-                ret.emplace_back(ModLoadErrorDetails{
+-                    "", ModLoadError::FailedToLoadCode, error_to_string(CodeModLoadError::InvalidHook) + ":" + error_param_stream.str()
+-                });
+-                return ret;
+-            }
+-
+-            uint16_t section_index = find_section_it->second;
+-            uint32_t section_ram_addr;
+-
+-            if constexpr (patched_regenlist) {
+-                section_ram_addr = recomp::overlays::get_patch_section_ram_addr(section_index);
+-                cur_section_relocs = recomp::overlays::get_patch_section_relocs(section_index);
++            uint16_t section_index = 0;
++            uint32_t section_ram_addr = 0;
++            bool section_is_bank = false;
++
++            if (find_section_it != section_vrom_map.end()) {
++                section_index = find_section_it->second;
++                if constexpr (patched_regenlist) {
++                    section_ram_addr = recomp::overlays::get_patch_section_ram_addr(section_index);
++                    cur_section_relocs = recomp::overlays::get_patch_section_relocs(section_index);
++                }
++                else {
++                    section_ram_addr = recomp::overlays::get_section_ram_addr(section_index);
++                    cur_section_relocs = recomp::overlays::get_section_relocs(section_index);
++                }
+             }
+             else {
+-                section_ram_addr = recomp::overlays::get_section_ram_addr(section_index);
+-                cur_section_relocs = recomp::overlays::get_section_relocs(section_index);
++                const recomp::overlays::BankHookSectionEntry* bank_section = nullptr;
++                if constexpr (!patched_regenlist) {
++                    bank_section = recomp::overlays::get_bank_hook_section_by_rom(cur_hook_def.section_rom);
++                }
++                if (bank_section == nullptr) {
++                    std::stringstream error_param_stream{};
++                    error_param_stream << std::hex <<
++                        "section: 0x" << cur_hook_def.section_rom <<
++                        " func: 0x" << std::setfill('0') << std::setw(8) << cur_hook_def.function_vram;
++                    ret.emplace_back(ModLoadErrorDetails{
++                        "", ModLoadError::FailedToLoadCode, error_to_string(CodeModLoadError::InvalidHook) + ":" + error_param_stream.str()
++                    });
++                    return ret;
++                }
++                section_is_bank = true;
++                section_ram_addr = static_cast<uint32_t>(bank_section->ram_addr);
++                cur_section_relocs = {};
+             }
+ 
+             // Allocate a new section.
+@@ -1897,6 +2077,7 @@ std::vector<recomp::mods::ModLoadErrorDetails> build_regen_list(
+             cur_section_rom = section_out.rom_addr;
+             cur_section_vram = section_out.ram_addr;
+             cur_section_index = section_index;
++            cur_section_is_bank = section_is_bank;
+             cur_section_reloc_index = 0;
+         
+             // Reset the tracked function vram to prevent issues when two functions have the same vram in different sections.
+@@ -1912,6 +2093,9 @@ std::vector<recomp::mods::ModLoadErrorDetails> build_regen_list(
+             if constexpr (patched_regenlist) {
+                 found_func = recomp::overlays::get_patch_func_entry_by_section_index_function_offset(cur_section_index, function_section_offset, func_entry);
+             }
++            else if (cur_section_is_bank) {
++                found_func = recomp::overlays::get_bank_func_entry_by_rom_offset(cur_section_rom, function_section_offset, func_entry);
++            }
+             else {
+                 found_func = recomp::overlays::get_func_entry_by_section_index_function_offset(cur_section_index, function_section_offset, func_entry);
+             }
+@@ -2367,9 +2551,52 @@ recomp::mods::CodeModLoadError recomp::mods::ModContext::load_mod_code(uint8_t*
          .reference_section_addresses = section_addresses,
      };
  
@@ -705,7 +805,7 @@ index 0f7de83..06e628a 100644
      if (mod.manifest.mod_root_path.filename().string().ends_with(".offline.nrm")) {
          // Hooks can't be generated for native mods, so return an error if any of the functions this mod replaces are also hooked by another mod.
          if (!entry_func_hooks.empty() || !return_func_hooks.empty()) {
-@@ -2628,6 +2839,16 @@ recomp::mods::CodeModLoadError recomp::mods::ModContext::resolve_code_dependenci
+@@ -2628,6 +2855,16 @@ recomp::mods::CodeModLoadError recomp::mods::ModContext::resolve_code_dependenci
              return CodeModLoadError::ModConflict;
          }
  
@@ -722,7 +822,7 @@ index 0f7de83..06e628a 100644
          // Copy the original bytes so they can be restored later after the mod is unloaded.
          PatchData& cur_replacement_data = patched_funcs[to_replace];
          memcpy(cur_replacement_data.replaced_bytes.data(), reinterpret_cast<void*>(to_replace), cur_replacement_data.replaced_bytes.size());
-@@ -2635,16 +2856,53 @@ recomp::mods::CodeModLoadError recomp::mods::ModContext::resolve_code_dependenci
+@@ -2635,16 +2872,53 @@ recomp::mods::CodeModLoadError recomp::mods::ModContext::resolve_code_dependenci
  
          // Patch the function to redirect it to the replacement.
          patch_func(to_replace, mod.code_handle->get_function_handle(replacement.func_index));
@@ -777,7 +877,7 @@ index 0f7de83..06e628a 100644
      hook_slots.clear();
      processed_hook_slots.clear();
 diff --git a/librecomp/src/overlays.cpp b/librecomp/src/overlays.cpp
-index 8c8e5d1..6ad498c 100644
+index 8c8e5d1..4232920 100644
 --- a/librecomp/src/overlays.cpp
 +++ b/librecomp/src/overlays.cpp
 @@ -1,6 +1,12 @@
@@ -808,7 +908,7 @@ index 8c8e5d1..6ad498c 100644
  static SectionTableEntry* patch_code_sections = nullptr;
  size_t num_patch_code_sections = 0;
  static std::vector<char> patch_data;
-@@ -37,6 +51,20 @@ static std::unordered_map<uint32_t, uint16_t> code_sections_by_rom{};
+@@ -37,6 +51,21 @@ static std::unordered_map<uint32_t, uint16_t> code_sections_by_rom{};
  static std::unordered_map<uint32_t, uint16_t> patch_code_sections_by_rom{};
  static std::vector<LoadedSection> loaded_sections{};
  static std::unordered_map<int32_t, recomp_func_t*> func_map{};
@@ -825,11 +925,12 @@ index 8c8e5d1..6ad498c 100644
 +    size_t count;
 +};
 +static std::vector<LoadedFunctionBank> loaded_function_banks{};
++static std::unordered_map<uint32_t, recomp::overlays::BankHookSectionEntry> bank_hook_sections_by_rom{};
 +static void (*streamed_dma_hook)(uint32_t, uint32_t, uint32_t) = nullptr;
  static std::unordered_map<std::string, recomp_func_t*> base_exports{};
  static std::unordered_map<std::string, recomp_func_ext_t*> ext_base_exports{};
  static std::unordered_map<std::string, size_t> base_events;
-@@ -271,8 +299,305 @@ extern "C" void unload_overlays(int32_t ram_addr, uint32_t size) {
+@@ -271,8 +300,342 @@ extern "C" void unload_overlays(int32_t ram_addr, uint32_t size) {
      }
  }
  
@@ -925,6 +1026,43 @@ index 8c8e5d1..6ad498c 100644
 +
 +void recomp::overlays::set_streamed_dma_hook(void (*hook)(uint32_t, uint32_t, uint32_t)) {
 +    streamed_dma_hook = hook;
++}
++
++void recomp::overlays::register_bank_hook_sections(const BankHookSectionEntry* sections, size_t count) {
++    bank_hook_sections_by_rom.clear();
++    bank_hook_sections_by_rom.reserve(count);
++    for (size_t i = 0; i < count; i++) {
++        bank_hook_sections_by_rom[sections[i].rom_addr] = sections[i];
++    }
++}
++
++const recomp::overlays::BankHookSectionEntry* recomp::overlays::get_bank_hook_section_by_rom(uint32_t rom_addr) {
++    auto it = bank_hook_sections_by_rom.find(rom_addr);
++    if (it == bank_hook_sections_by_rom.end()) {
++        return nullptr;
++    }
++    return &it->second;
++}
++
++bool recomp::overlays::get_bank_func_entry_by_rom_offset(uint32_t rom_addr, uint32_t function_offset, FuncEntry& func_out) {
++    auto it = bank_hook_sections_by_rom.find(rom_addr);
++    if (it == bank_hook_sections_by_rom.end()) {
++        return false;
++    }
++    const BankHookSectionEntry& section = it->second;
++    if (function_offset >= section.size) {
++        return false;
++    }
++    const uint32_t target_ram = static_cast<uint32_t>(section.ram_addr) + function_offset;
++    for (size_t i = 0; i < section.num_funcs; i++) {
++        if (static_cast<uint32_t>(section.funcs[i].ram_addr) == target_ram) {
++            func_out.func = section.funcs[i].func;
++            func_out.offset = function_offset;
++            func_out.rom_size = section.funcs[i].rom_size;
++            return true;
++        }
++    }
++    return false;
 +}
 +
 +// ---------------------------------------------------------------------------
@@ -1135,7 +1273,7 @@ index 8c8e5d1..6ad498c 100644
      section_addresses = (int32_t *)calloc(sections_info.total_num_sections, sizeof(int32_t));
  
      // Sort the executable sections by rom address
-@@ -361,14 +686,68 @@ recomp_func_t* recomp::overlays::get_func_by_section_rom_function_vram(uint32_t
+@@ -361,14 +724,68 @@ recomp_func_t* recomp::overlays::get_func_by_section_rom_function_vram(uint32_t
      return get_func_by_section_index_function_offset(find_section_it->second, func_offset);
  }
  

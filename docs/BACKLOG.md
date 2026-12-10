@@ -48,8 +48,8 @@ No active deterministic crashes remain. `PLAN.md` item 16 (Item Randomizer save-
 - **Evidence:** [guides/hd-backgrounds.md](guides/hd-backgrounds.md).
 
 ### Bank-function hooks and base-function imports for mods (`PLAN.md` item 16, session 218)
-- **Symptom:** Mods cannot call `.main` functions directly (`R_MIPS_26` from `0x81000000` to `0x80xxxxxx`) and cannot hook streamed bank functions.
-- **Next step:** Implement merged `mod-syms` dump, hook-section registry outside `sections_info`, and `rom_size` on `BankFunctionEntry`.
+- **State:** Bank-function hooks are implemented and verified end-to-end: `tools/merge_mod_syms.py` (`make mod-syms`) merges all 44 bank sections into `mods/reference/dump.toml`, `BankFunctionEntry` carries `rom_size` (`tools/gen_bank_funcs.py`, `tools/stubmap.py`), `librecomp` holds a separate `bank_hook_sections_by_rom` registry outside `sections_info` (`patches/n64modernruntime-ob64.patch`, `app/src/bank_overlays.cpp`), and a test mod hooking `func_ovlE_80198D28` and `func_ovlC_801AFC2C` fired at runtime with zero `InvalidHook` errors (`build-null`, `build-app`, `make web`, `make patch-check` passing).
+- **Next step:** Register selected safe `.main` functions via `recomp::overlays::register_base_export` for `RECOMP_IMPORT` calls from mods.
 - **Evidence:** [notes-bank-hooks.md](notes-bank-hooks.md), [HANDOFF-2026-10-03-session123.md](HANDOFF-2026-10-03-session123.md).
 
 ### Static cross-bank dispatch backlog (`PLAN.md` item 6)

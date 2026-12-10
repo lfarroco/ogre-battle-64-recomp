@@ -48,9 +48,8 @@ FUNC_ENTRY_RE = re.compile(
 FUNCS_ARRAY_RE = re.compile(r"static FuncEntry (\w+)\[\]\s*=\s*\{")
 
 
-def parse_func_arrays(text: str) -> dict[str, list[tuple[str, int]]]:
-    """name -> [(func_symbol, offset), ...]"""
-    arrays: dict[str, list[tuple[str, int]]] = {}
+def parse_func_arrays(text: str) -> dict[str, list[tuple[str, int, int]]]:
+    arrays: dict[str, list[tuple[str, int, int]]] = {}
     current: str | None = None
     for line in text.splitlines():
         m = FUNCS_ARRAY_RE.search(line)
@@ -65,7 +64,7 @@ def parse_func_arrays(text: str) -> dict[str, list[tuple[str, int]]]:
             continue
         m = FUNC_ENTRY_RE.search(line)
         if m:
-            arrays[current].append((m.group(1), int(m.group(2), 16)))
+            arrays[current].append((m.group(1), int(m.group(2), 16), int(m.group(3), 16)))
     return arrays
 
 
@@ -152,11 +151,11 @@ def main() -> int:
             table = f"k{unit}_{seg}Functions"
 
             tables.append(f"static const recomp::overlays::BankFunctionEntry {table}[] = {{")
-            for sym, offset in arrays[funcs]:
+            for sym, offset, rom_size in arrays[funcs]:
                 declarations.setdefault(
                     sym, f'extern "C" void {sym}(uint8_t* rdram, recomp_context* ctx);'
                 )
-                tables.append(f"    {{ (int32_t)0x{ram + offset:08X}u, {sym} }},")
+                tables.append(f"    {{ (int32_t)0x{ram + offset:08X}u, {sym}, 0x{rom_size:X}u }},")
             tables.append("};")
             tables.append("")
 

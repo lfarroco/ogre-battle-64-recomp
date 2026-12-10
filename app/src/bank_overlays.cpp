@@ -795,10 +795,21 @@ void dump_dma_trace() {
 void register_bank_overlays() {
     recomp::overlays::set_streamed_dma_hook(on_streamed_dma);
 
+    recomp::overlays::BankHookSectionEntry hook_sections[ARRLEN(kBankRecords)];
     size_t total_functions = 0;
-    for (const BankRecord& record : kBankRecords) {
+    for (size_t i = 0; i < ARRLEN(kBankRecords); i++) {
+        const BankRecord& record = kBankRecords[i];
+        hook_sections[i] = {
+            record.rom_start,
+            record.ram_start,
+            record.size,
+            record.funcs,
+            record.num_funcs,
+        };
         total_functions += record.num_funcs;
     }
+    recomp::overlays::register_bank_hook_sections(hook_sections, ARRLEN(hook_sections));
+
     printf("[bank] %zu streamed-overlay record(s), %zu function(s) armed\n",
            ARRLEN(kBankRecords), total_functions);
     fflush(stdout);

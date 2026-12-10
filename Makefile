@@ -291,8 +291,7 @@ refscan:
 # ---------------------------------------------------------------------------
 .PHONY: mod-syms
 mod-syms: $(ELF)
-	@mkdir -p mods/reference
-	@cd mods/reference && ../../$(N64RECOMP) ../../config/config.toml --dump-context >/dev/null
+	@python3 tools/merge_mod_syms.py
 	@echo "==> mods/reference/dump.toml, mods/reference/data_dump.toml"
 
 .PHONY: example-mods
@@ -366,6 +365,8 @@ bg-extract:
 BANK_UNITS := A B C D E F G H I J K L M N O P Q R S T U V W X Y Z AA AB AC AD AE AF AG AH
 BANK_ELFS  := $(addprefix build/bank,$(addsuffix .elf,$(BANK_UNITS)))
 BANK_LDS   := $(addprefix build/bank,$(addsuffix .ld,$(BANK_UNITS)))
+
+mod-syms: $(BANK_ELFS)
 
 bank-split: $(BANK_LDS)
 

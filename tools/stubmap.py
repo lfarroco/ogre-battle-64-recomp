@@ -132,7 +132,7 @@ FUNC_VRAM_RE = re.compile(r"^func_(?:ovl[A-Z]+_)?([0-9A-Fa-f]{8})$")
 BANK_ARRAY_RE = re.compile(
     r"^static const recomp::overlays::BankFunctionEntry (\w+)\[\] = \{$"
 )
-BANK_ENTRY_RE = re.compile(r"^\s*\{ \(int32_t\)0x([0-9A-Fa-f]+)u, (\w+) \},$")
+BANK_ENTRY_RE = re.compile(r"^\s*\{ \(int32_t\)0x([0-9A-Fa-f]+)u, (\w+)(?:, 0x[0-9A-Fa-f]+u)? \},$")
 BANK_RECORD_RE = re.compile(
     r"^\s*\{ 0x([0-9A-Fa-f]+)u, \(int32_t\)0x([0-9A-Fa-f]+)u, 0x([0-9A-Fa-f]+)u, "
     r"\(int32_t\)0x([0-9A-Fa-f]+)u, (\w+), ARRLEN\(\5\) \},"
