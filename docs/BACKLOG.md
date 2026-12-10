@@ -16,6 +16,13 @@ No active deterministic crashes remain. `PLAN.md` item 16 (Item Randomizer save-
 - **State:** Closed. `config/config.toml` truncated `func_80197C94` (`.streamedC` tile-loading helper) at `size = 0x40C` right before the `beqzl` delay slot at `0x801980A0` (`lui v1, 0xfd88`), dropping the delay slot on `I4` loads (`G_NOOP` instead of `G_SETTIMG`) and clobbering `v1` on `I8` loads (leaving stale Tile 1 on the 7 candelabra light-halo quads in `bg[5]` map `0x0039`, `dl=1831`). Extending `func_80197C94` to `size = 0x95C` (`0x80197C94..0x801985F0`) fixes both paths and replaces all 7 orange squares with soft circular candle glows (`make recomp`, `make cross-bank-check`, `build-app`, `build-null` verified).
 - **Evidence:** [HANDOFF-2026-09-19-session86.md](HANDOFF-2026-09-19-session86.md) §5, [HANDOFF-2026-09-19-session85.md](HANDOFF-2026-09-19-session85.md) §8.
 
+### Opening title screen (`0x04`) fog fidelity (`OGRE_FOG` custom rewrite)
+- **Symptom:** The opening title screen fog does not match the retail N64 look. Both native (`app/src/renderer.cpp`) and browser (`app/src/web_renderer.cpp`) currently run a custom `OGRE_FOG` display-list rewrite (`FogWalker`) reading `D_801B80E0` (`+0xFC + i*0x24`) for degenerate `ult == lrt` draws instead of processing the game's original RDP commands as N64 hardware does.
+- **Next step:** Disassemble the game's title-fog display-list builder and compare the raw RDP commands against N64 RDP / ParaLLEl-RDP hardware semantics to determine whether the mismatch is a recompiler/guest-state issue or an RT64 RDP behaviour gap, and replace the custom rewrite with faithful hardware behaviour.
+
+### RT64 upstream discoveries audit
+- **Next step:** Audit `patches/rt64-ob64.patch`, `patches/rt64-plume-ob64.patch`, `app/src/renderer.cpp`, and session handoffs to list genuine RT64 bug fixes and RDP hardware-accuracy findings that can be contributed upstream to RT64.
+
 ### RESOLUTION and MSAA visual artifacts (`PLAN.md` item 14)
 - **State:** A/B captured on macOS RT64/Metal (`build-app`, `OGRE_DISPLAY_EXPERIMENTS=1`) across five screens (`0x04`, `0x12`, `0x03` briefing, `0x02` cathedral, live `0x03` field) for `native`/`2x` x `off`/`4x` MSAA: zero corruption or seam artifacts reproduced. Session 213 (`8f9c355`) changed `upscale2D` from `ScaledOnly` to `Original`, which resolves session 121's stretched-`G_TEXRECT` seam slivers; `MSAA 4x` reduces the 1-px inner border gap on the `0x03` Note box.
 - **Next step:** Confirm on Windows/Vulkan/D3D12 (or with player testing) before removing the `OGRE_DISPLAY_EXPERIMENTS=1` gate.
