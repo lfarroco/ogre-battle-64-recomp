@@ -88,3 +88,32 @@ No active deterministic crashes remain. `PLAN.md` item 16 (Item Randomizer save-
 
 ### Split `docs/guides/app-build.md` (`HANDOFF-2026-11-23-session217.md`)
 - **State:** Closed. Split [guides/app-build.md](guides/app-build.md) (1,688 lines) into build/run, [guides/env-knobs.md](guides/env-knobs.md) (413 lines), and [guides/diagnostics.md](guides/diagnostics.md) (900 lines), and updated links across `AGENTS.md`, `docs/README.md`, and `docs/guides/*` (`make docs-check` passing).
+
+## 7. Enhancements & Future Features
+
+### 60+ FPS via RT64 frame interpolation
+- **Goal:** Run rendering at 60/120+ Hz using RT64's frame interpolation pipeline (`refreshRate` + `G_EX_*` transform tagging) while keeping game logic at its native tick rate.
+- **Next step:** Audit OB64's per-scene frame cadence, VI swap rate, and matrix/camera submission paths against RT64's extended GBI (`RT64_EXTENDED_GBI`) requirements.
+
+### Widescreen / ultrawide frustum uncropping and HUD anchoring
+- **Goal:** Widen 3D frustum culling on 16:9 / 21:9 so terrain and units do not pop in at 4:3 edges, and anchor 2D HUD elements cleanly to widescreen edges.
+- **Next step:** Locate 3D culling checks in mission (`0x03`) and battle (`0x0E`) banks, and evaluate RT64 `G_EX_SET_RECT_ALIGN` for HUD elements.
+
+### Native PC RTS mouse and keyboard controls
+- **Goal:** Expand `map_cursor.cpp` and `mission_cursor.cpp` into optional PC-RTS ergonomics (left-click select/command, right-click cancel, drag/edge-pan, scroll-wheel zoom/speed, and unit/pause hotkeys) alongside gamepad input.
+
+### Content browser (compendium and sound test)
+- **Goal:** Build a browser (in-game overlay tab or companion tool) reading ROM tables to list units, classes, stats, items, drop tables, missions, and music (libaudio soundbank at `0x2B8B70`).
+- **Next step:** Document ROM table layouts for classes, characters, items, missions, and BGM tracks.
+
+### Showcase QoL mods and mod configuration UI
+- **Goal:** Author QoL mods on top of [mods/include/ogre64.h](../mods/include/ogre64.h) (live Chaos Frame / liberation HUD, fast battle animations, hidden class requirements) and expose `mod.toml` options in the Esc overlay.
+
+### HD texture packs (UI, fonts, portraits, backdrops)
+- **Constraint:** Character sprites are composed of separate body pieces (head, arm, leg, torso), so naive per-tile AI upscaling introduces seam mismatches from missing context. Prioritize full backdrops, UI/HUD frames, fonts, and portraits first, or composite character pieces into full sheets before upscaling and slicing back.
+
+### Quick-save / save-state UX (F5 / F9)
+- **Goal:** Wrap the existing thread-parked RDRAM + overlay-map checkpoint mechanism (`ultramodern::checkpoint_pause_begin`) into versioned user-facing quick-save / quick-load slots.
+
+### CI automated smoke and regression suite
+- **Goal:** Wire `make preflight`, `tools/run-headless.sh` (`build-null`), and `debug/probes/{testdraw,permanent_suspend}.cjs` into GitHub Actions.
