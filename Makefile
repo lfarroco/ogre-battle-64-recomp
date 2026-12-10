@@ -894,4 +894,8 @@ release:
 release-check:
 	NO_PUSH=1 tools/release.sh "$(VERSION)"
 
-.PHONY: all clean recomp recomp-prep web-mods web-mods-check regenerate cross-bank-report cross-bank-dispatch cross-bank-check bank-split bank-recomp handoffs docs-index docs-check docs-find docs-stats midfunc rsp-recomp stubmap stub-check patch-check patch-fix app dist dist-mods-check dist-zip dist-tar sdl2-static smoke release release-check
+.PHONY: preflight
+preflight:
+	./tools/preflight.sh
+
+.PHONY: all clean recomp recomp-prep web-mods web-mods-check regenerate cross-bank-report cross-bank-dispatch cross-bank-check bank-split bank-recomp handoffs docs-index docs-check docs-find docs-stats midfunc rsp-recomp stubmap stub-check patch-check patch-fix app dist dist-mods-check dist-zip dist-tar sdl2-static smoke release release-check preflight
