@@ -1,0 +1,48 @@
+name: Ogre Battle 64 - streamed overlay bank unit AI
+sha1: d26b14bee422a09581ce438d45ba9fec9783fbb8
+options:
+  basename: ogrebankAI
+  target_path: assets/ogre64.z64
+  elf_path: build/bankAI.elf
+  base_path: ../..
+  platform: n64
+  compiler: KMC
+
+  asm_path: build/bankAI/asm
+  build_path: build/bankAI
+  asset_path: build/bankAI/assets
+  ld_script_path: build/bankAI.ld
+  undefined_syms_auto_path: build/bankAI/undefined_syms_auto.txt
+  undefined_funcs_auto_path: build/bankAI/undefined_funcs_auto.txt
+  symbol_addrs_path:
+    - config/symbols/symbol_addrs-bankAI.txt
+  reloc_addrs_path:
+    - config/symbols/reloc_addrs.txt
+
+  find_file_boundaries: True
+  header_encoding: ASCII
+  o_as_suffix: True
+  use_legacy_include_asm: False
+  mips_abi_float_regs: o32
+
+  symbol_name_format: "ovlAI_$VRAM"
+  symbol_name_format_no_rom: "ovlAI_$VRAM"
+
+  extensions_path: tools/splat_ext
+  rodata_string_guesser_level: 2
+  data_string_guesser_level: 2
+  libultra_symbols: False
+
+segments:
+  - type: bin
+    start: 0x0
+    vram: 0x0
+
+  - name: bankRec5
+    type: code
+    start: 0x0FA5F0
+    vram: 0x8019EE70
+    subsegments:
+      - [0x0FA5F0, asm]
+
+  - [0x0FA600]

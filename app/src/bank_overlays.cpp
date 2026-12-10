@@ -53,7 +53,7 @@ static const StreamedRecord kAllStreamedRecords[] = {
     { 0x0E4910u, (int32_t)0x80197B90u, 0x0072C0u, true  },  //  2 (bank unit)
     { 0x0EBBD0u, (int32_t)0x8019EE70u, 0x00E440u, true  },  //  3 (bank unit)
     { 0x0FA010u, (int32_t)0x8019EE70u, 0x0005E0u, true  },  //  4 (bank unit C)
-    { 0x0FA5F0u, (int32_t)0x8019EE70u, 0x000010u, false },  //  5
+    { 0x0FA5F0u, (int32_t)0x8019EE70u, 0x000010u, true  },
     { 0x0FA600u, (int32_t)0x801AD5C0u, 0x007700u, true  },  //  6 (bank unit)
     { 0x101D00u, (int32_t)0x801AD5C0u, 0x043530u, true  },  //  7 (bank unit N, mission scene 0x03)
     { 0x145230u, (int32_t)0x801F4050u, 0x0099D0u, true  },  //  8 (bank unit N)
@@ -64,7 +64,7 @@ static const StreamedRecord kAllStreamedRecords[] = {
     { 0x275820u, (int32_t)0x802210E0u, 0x0047D0u, true  },  // 13 (bank unit C)
     { 0x281830u, (int32_t)0x802258B0u, 0x005370u, true  },  // 14 (bank unit C)
     { 0x1CE040u, (int32_t)0x80197B90u, 0x0229C0u, true  },  // 15 (main unit, overlay C)
-    { 0x279FF0u, (int32_t)0x802258B0u, 0x007840u, false },  // 16
+    { 0x279FF0u, (int32_t)0x802258B0u, 0x007840u, true  },
     { 0x069920u, (int32_t)0x80197B90u, 0x004D60u, true  },  // 17 (bank unit B)
     { 0x1BA020u, (int32_t)0x80220F60u, 0x0092B0u, true  },  // 18 (bank unit B)
     { 0x087220u, (int32_t)0x8019A7C0u, 0x056D60u, true  },  // 19 (bank unit S, scene 0x06 "Organize Screen")

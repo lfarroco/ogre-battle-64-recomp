@@ -82,6 +82,7 @@ RAM_END: dict[int, int] = {
     0x0E4910: 0x8019EE70,  #  2
     0x0EBBD0: 0x801AD5C0,  #  3 (unit A)
     0x0FA010: 0x8019F450,  #  4 (unit C)
+    0x0FA5F0: 0x8019EE80,
     0x0FA600: 0x801B4D60,  #  6 (unit A)
     0x1F0A00: 0x801F7100,  # 10 (unit C)
     0x24BC70: 0x8020A300,  # 11 (unit C)
