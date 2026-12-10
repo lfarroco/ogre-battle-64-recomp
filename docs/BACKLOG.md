@@ -49,8 +49,7 @@ No active deterministic crashes remain. `PLAN.md` item 16 (Item Randomizer save-
 ## 4. Features, Modding & Static Coverage
 
 ### True HD backgrounds via RT64 texture replacement (`PLAN.md` item 10)
-- **State:** `app/src/renderer.cpp` now calls `RT64::TextureCache::loadReplacementDirectories` on startup (`OGRE_TEX_DIR`, `<config>/mods/textures`, `<exe_dir>/mods/textures`, `<cwd>/mods/textures`; disabled with `OGRE_TEX_PACK=0`), verified with a minimal `rt64.json` pack on `build-app`.
-- **Next step:** Capture a backdrop TMEM hash with `OGRE_DUMP_TEX=<dir>` and author/verify a high-res replacement pack.
+- **State:** Closed. `app/src/renderer.cpp` loads RT64 replacement packs via `RT64::TextureCache::loadReplacementDirectories` (`OGRE_TEX_DIR`, `<config|exe|cwd>/mods/textures`, `OGRE_TEX_PACK=0`), and end-to-end 2x PNG replacement is verified on `build-app` using TMEM hash `601dc8c6fbe7e50f` (`320x6` -> `640x12`, `y=48..53`, `163` replacement pixels vs `0` baseline) with the `OGRE_DUMP_TEX` -> `rt64.json` -> `OGRE_TEX_DIR` workflow documented in [guides/hd-backgrounds.md](guides/hd-backgrounds.md).
 - **Evidence:** [guides/hd-backgrounds.md](guides/hd-backgrounds.md).
 
 ### Bank-function hooks and base-function imports for mods (`PLAN.md` item 16, session 218)

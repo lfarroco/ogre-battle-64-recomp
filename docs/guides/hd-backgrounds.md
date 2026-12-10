@@ -134,11 +134,11 @@ rows are off-screen in practice. `mods/backgrounds/01-wide.png` is the example;
 its round rose window is also the aspect check. Without the variant, the plain
 image is used in both modes.
 
-The replacement is at the game's resolution. RT64 renders 2D at
-`upscale2D = ScaledOnly`, so the port's internal resolution setting still scales
-the result, but no detail beyond the game's 320x240 backdrop survives. True HD
-needs the renderer to sample a larger texture (RT64 texture replacement), which
-this feature does not do.
+The `mods/backgrounds/` replacement runs at the game's resolution. RT64 renders
+2D at `upscale2D = ScaledOnly`, so the port's internal resolution setting scales
+the output, and detail is capped at the game's 496x384 backdrop canvas. For
+higher-resolution textures sampled directly by the renderer, use RT64 texture
+replacement (`mods/textures/`) below.
 
 ## Widescreen
 
@@ -243,10 +243,103 @@ The composed backdrop is drawn a few seconds after scene `0x0D` starts; a live
 RDRAM snapshot taken at the scene's first frame holds the raw `njpeg` chunks and
 not the composed screen.
 
+## RT64 high-resolution texture replacement (`mods/textures/`)
+
+RT64 replaces individual N64 textures by 64-bit TMEM hash (`hashVersion: 5`)
+with `.png` or `.dds` files sampled directly by the GPU. `app/src/renderer.cpp`
+loads packs at startup through `RT64::TextureCache::loadReplacementDirectories`.
+
+### Pack discovery and flags
+
+* `OGRE_TEX_PACK=0` (`0`, `off`, `false`, or `no`) disables texture pack loading
+  and logs `[rt64-tex] disabled (OGRE_TEX_PACK=...)`.
+* `OGRE_TEX_DIR=<path>` loads only `<path>`: a `.rtz`/`.zip` archive, a folder
+  containing `rt64.json`, or every pack folder and archive directly inside
+  `<path>`.
+* When `OGRE_TEX_DIR` is unset, the port scans `<config>/mods/textures`,
+  `<exe>/mods/textures`, and `<cwd>/mods/textures`.
+
+### 1. Capture TMEM hashes with `OGRE_DUMP_TEX`
+
+`OGRE_DUMP_TEX=<dir>` sets `app_->state->dumpingTexturesDirectory` in
+`app/src/renderer.cpp`. RT64 writes `<hash>.v5.tmem` and `<hash>.v5.tile.json`
+for every decoded texture.
+
+```sh
+mkdir -p /tmp/ogre-hd-dump
+OGRE_NO_AUDIO=1 OGRE_MOD_TEST=1 OGRE_SCENE=title \
+  OGRE_DUMP_TEX=/tmp/ogre-hd-dump OGRE_EXIT_AFTER_MS=8000 \
+  ./build-app/ogrebattle64 assets/ogre64.z64
+```
+
+Each `.v5.tile.json` records `width`, `height`, `tlut`, and the RDP `tile`
+descriptor (`fmt`, `siz`, `uls`, `ult`, `lrs`, `lrt` in 10.2 fixed point). On
+the title screen (`0x04`), the sky backdrop is drawn as `320x6` RGBA16
+(`fmt=0`, `siz=2`) horizontal strips, including:
+
+* `601dc8c6fbe7e50f` — `320x6` RGBA16 strip at `ult=192`, `lrt=212` (screen rows
+  `y=48..53`).
+
+### 2. Author `rt64.json` and the replacement PNG
+
+Place `rt64.json` and the replacement `.png` (or `.dds`) files in the pack
+directory. The schema is parsed by
+`tools/RT64/src/common/rt64_replacement_database.cpp`:
+
+```json
+{
+  "configuration": {
+    "configurationVersion": 3,
+    "autoPath": "rt64",
+    "defaultOperation": "preload",
+    "defaultShift": "none",
+    "hashVersion": 5
+  },
+  "textures": [
+    {
+      "path": "601dc8c6fbe7e50f.png",
+      "hashes": {
+        "rt64": "601dc8c6fbe7e50f"
+      }
+    }
+  ]
+}
+```
+
+Set `"hashVersion": 5` explicitly. `from_json` defaults `hashVersion` to `1`
+when the field is omitted, while `OGRE_DUMP_TEX` writes version `5` hashes
+(`TMEMHasher::CurrentHashVersion = 5`). `defaultOperation` accepts `"preload"`,
+`"stream"`, or `"stall"`; `defaultShift` accepts `"none"` or `"half"`.
+
+### 3. Verify the pack
+
+Run once with `OGRE_TEX_DIR` pointing at the pack and once with
+`OGRE_TEX_PACK=0`:
+
+```sh
+OGRE_NO_AUDIO=1 OGRE_MOD_TEST=1 OGRE_SCENE=title \
+  OGRE_TEX_DIR=/path/to/pack \
+  OGRE_CAPTURE_TARGET=/tmp/ogre-hd-verify/pack/t OGRE_CAPTURE_AFTER=100 \
+  OGRE_EXIT_AFTER_MS=8000 ./build-app/ogrebattle64 assets/ogre64.z64
+
+OGRE_NO_AUDIO=1 OGRE_MOD_TEST=1 OGRE_SCENE=title \
+  OGRE_TEX_PACK=0 \
+  OGRE_CAPTURE_TARGET=/tmp/ogre-hd-verify/base/t OGRE_CAPTURE_AFTER=100 \
+  OGRE_EXIT_AFTER_MS=8000 ./build-app/ogrebattle64 assets/ogre64.z64
+```
+
+Confirm `[rt64-tex] loadReplacementDirectories(1 pack(s)): ok` appears in
+stderr. With a 2x (`640x12`) solid magenta replacement for `601dc8c6fbe7e50f`,
+frame `t.250.bin` (`320x240`, `R16G16B16A16_UNORM`) shifts mean RGB on rows
+`y=48..53` from `(0.620, 0.543, 0.342)` to `(0.714, 0.342, 0.627)` with 163
+magenta pixels inside `y=48..53` and 0 outside.
+
 ## Limits
 
-* Only the four-chunk layout above is recognized. A backdrop with different
-  chunk sizes or positions is left alone (the log says `no canvas rect`).
-* The pack replaces the backdrop only, not the dialogue box or the portraits.
-* The image is downscaled to the canvas, so this is a reskin at the game's
-  resolution, not an HD texture replacement. See "What the image should be".
+* Only the four-chunk layout above is recognized by `mods/backgrounds/`. A
+  backdrop with different chunk sizes or positions is left alone (the log says
+  `no canvas rect`).
+* `mods/backgrounds/` replaces the backdrop only, leaving the dialogue box and
+  portraits unchanged.
+* `mods/backgrounds/` downscales its PNG to the 496x384 canvas. Use
+  `mods/textures/` for higher-resolution RT64 texture replacements.
