@@ -92,8 +92,8 @@ No active deterministic crashes remain. `PLAN.md` item 16 (Item Randomizer save-
 ## 7. Enhancements & Future Features
 
 ### 60+ FPS via RT64 frame interpolation
-- **Goal:** Run rendering at 60/120+ Hz using RT64's frame interpolation pipeline (`refreshRate` + `G_EX_*` transform tagging) while keeping game logic at its native tick rate.
-- **Next step:** Audit OB64's per-scene frame cadence, VI swap rate, and matrix/camera submission paths against RT64's extended GBI (`RT64_EXTENDED_GBI`) requirements.
+- **State:** Phase 0 implemented (`OGRE_REFRESH_RATE=original|display|<hz>`, `REFRESH RATE` Settings row `ORIGINAL` / `60 HZ` / `DISPLAY` in `app/src/settings.{hpp,cpp}` and `app/src/ui.{hpp,cpp}`, automatic downgrade to `Original` when `game_speed > 1`, `[renderer] config:` logging in `app/src/renderer.cpp`, documented in [guides/env-knobs.md](guides/env-knobs.md)). Verified across `build-null`, `build-app`, `make web`, and RT64/Metal runs.
+- **Next step:** Phase 1 — stabilize `viOriginalRate` via `app_->state->setRefreshRate` on 2↔3 VI jitter, and tag mission (`0x03`, `BankN`) and battle (`0x0E`, `BankW`/`BankX`) camera cuts and unit squads with `G_EX_MATRIXGROUP_V1` via `0x800E9BA0`.
 
 ### Widescreen / ultrawide frustum uncropping and HUD anchoring
 - **Goal:** Widen 3D frustum culling on 16:9 / 21:9 so terrain and units do not pop in at 4:3 edges, and anchor 2D HUD elements cleanly to widescreen edges.

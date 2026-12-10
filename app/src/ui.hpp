@@ -119,6 +119,7 @@ public:
         Resolution,
         Antialias,
         Display,
+        RefreshRate,
         Sound,
         Mouse,
         Volume,

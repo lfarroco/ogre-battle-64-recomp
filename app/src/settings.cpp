@@ -41,6 +41,8 @@ WidescreenMode g_widescreen = WidescreenMode::Off;
 ResolutionMode g_resolution = ResolutionMode::Native;
 AntialiasMode g_antialias = AntialiasMode::Off;
 DisplayMode g_display = DisplayMode::Windowed;
+RefreshRateMode g_refresh_rate = RefreshRateMode::Original;
+int g_refresh_rate_manual_hz = 0;
 SoundMode g_sound = SoundMode::On;
 int g_volume = kVolumeDefaultPercent;
 MouseMode g_mouse = MouseMode::Off;
@@ -85,6 +87,26 @@ void publish_graphics() {
     next.wm_option = g_display == DisplayMode::Fullscreen
                          ? ultramodern::renderer::WindowMode::Fullscreen
                          : ultramodern::renderer::WindowMode::Windowed;
+
+    if (ultramodern::get_speed_multiplier() > 1) {
+        next.rr_option = ultramodern::renderer::RefreshRate::Original;
+        next.rr_manual_value = 0;
+    } else {
+        switch (g_refresh_rate) {
+            case RefreshRateMode::Original:
+                next.rr_option = ultramodern::renderer::RefreshRate::Original;
+                next.rr_manual_value = 0;
+                break;
+            case RefreshRateMode::Fixed60:
+                next.rr_option = ultramodern::renderer::RefreshRate::Manual;
+                next.rr_manual_value = g_refresh_rate_manual_hz > 0 ? g_refresh_rate_manual_hz : 60;
+                break;
+            case RefreshRateMode::Display:
+                next.rr_option = ultramodern::renderer::RefreshRate::Display;
+                next.rr_manual_value = 0;
+                break;
+        }
+    }
 
     // `GraphicsConfig` compares all of its fields, so an unchanged publish is a
     // no-op and does not enqueue a config action.
@@ -307,6 +329,49 @@ DisplayMode parse_display(const std::string& text) {
     return DisplayMode::Windowed;
 }
 
+void parse_refresh_rate_value(const std::string& raw, RefreshRateMode& mode, int& manual_hz) {
+    const std::string value = lowercase(trim(raw));
+    if (value.empty() || value == "original" || value == "0" || value == "off" ||
+        value == "false" || value == "no") {
+        mode = RefreshRateMode::Original;
+        manual_hz = 0;
+        return;
+    }
+    if (value == "display" || value == "native" || value == "auto") {
+        mode = RefreshRateMode::Display;
+        manual_hz = 0;
+        return;
+    }
+    char* end = nullptr;
+    const long parsed = std::strtol(value.c_str(), &end, 10);
+    if (end != value.c_str() && parsed > 0) {
+        const std::string suffix = trim(end);
+        if (suffix.empty() || suffix == "hz") {
+            mode = RefreshRateMode::Fixed60;
+            manual_hz = static_cast<int>(parsed);
+            return;
+        }
+    }
+    mode = RefreshRateMode::Original;
+    manual_hz = 0;
+}
+
+void parse_refresh_rate(const std::string& text, RefreshRateMode& mode, int& manual_hz) {
+    parse_refresh_rate_value(setting_value(text, "refresh_rate"), mode, manual_hz);
+}
+
+std::string refresh_rate_config_value(RefreshRateMode mode, int manual_hz) {
+    switch (mode) {
+        case RefreshRateMode::Original:
+            return "original";
+        case RefreshRateMode::Fixed60:
+            return std::to_string(manual_hz > 0 ? manual_hz : 60);
+        case RefreshRateMode::Display:
+            return "display";
+    }
+    return "original";
+}
+
 // `mouse = off` / `on`, or 0 / 1. A file written before the row existed has no
 // key, and the value is then the default `off`: the pointer driving a cursor is
 // opt-in.
@@ -370,6 +435,7 @@ void write_settings() {
         "msaa = " + lowercase(antialias_mode_label(static_cast<int>(g_antialias))) + "\n"
         "# window: windowed or fullscreen.\n"
         "window = " + lowercase(display_mode_label(static_cast<int>(g_display))) + "\n"
+        "refresh_rate = " + refresh_rate_config_value(g_refresh_rate, g_refresh_rate_manual_hz) + "\n"
         "# sounds: off or on.\n"
         "sounds = " + lowercase(sound_mode_label(static_cast<int>(g_sound))) + "\n"
         "# volume: the output gain in percent (0..100).\n"
@@ -428,6 +494,7 @@ void set_game_speed(int multiplier) {
     }
     g_game_speed = multiplier;
     ultramodern::set_speed_multiplier(static_cast<uint32_t>(multiplier));
+    publish_graphics();
     // One line per change, so a run's log says what the keys and the panel did.
     std::fprintf(stderr, "[settings] game speed x%d\n", multiplier);
     fflush(stderr);
@@ -681,6 +748,46 @@ std::string display_mode_text() {
     return radio_text(display_mode_label, kDisplayModeCount, display_mode_index());
 }
 
+const char* refresh_rate_mode_label(int index) {
+    switch (static_cast<RefreshRateMode>(index)) {
+        case RefreshRateMode::Original: return "ORIGINAL";
+        case RefreshRateMode::Fixed60:  return "60 HZ";
+        case RefreshRateMode::Display:  return "DISPLAY";
+    }
+    return "ORIGINAL";
+}
+
+RefreshRateMode refresh_rate_mode() {
+    return g_refresh_rate;
+}
+
+int refresh_rate_mode_index() {
+    if (g_refresh_rate == RefreshRateMode::Fixed60 && g_refresh_rate_manual_hz != 60) {
+        return -1;
+    }
+    const int index = static_cast<int>(g_refresh_rate);
+    return index >= 0 && index < kRefreshRateModeCount ? index : -1;
+}
+
+int refresh_rate_manual_hz() {
+    return g_refresh_rate_manual_hz;
+}
+
+void set_refresh_rate_mode(RefreshRateMode mode) {
+    const int manual_hz = mode == RefreshRateMode::Fixed60 ? 60 : 0;
+    if (mode == g_refresh_rate && manual_hz == g_refresh_rate_manual_hz) {
+        return;
+    }
+    g_refresh_rate = mode;
+    g_refresh_rate_manual_hz = manual_hz;
+    publish_graphics();
+    write_settings();
+}
+
+std::string refresh_rate_mode_text() {
+    return radio_text(refresh_rate_mode_label, kRefreshRateModeCount, refresh_rate_mode_index());
+}
+
 const char* sound_mode_label(int index) {
     switch (static_cast<SoundMode>(index)) {
         case SoundMode::On:  return "ON";
@@ -809,6 +916,8 @@ void load_settings(const std::filesystem::path& pref_dir) {
     ResolutionMode resolution = ResolutionMode::Native;
     AntialiasMode antialias = AntialiasMode::Off;
     DisplayMode display = DisplayMode::Windowed;
+    RefreshRateMode refresh_rate = RefreshRateMode::Original;
+    int refresh_rate_manual_hz = 0;
     SoundMode sound = SoundMode::On;
     int volume = kVolumeDefaultPercent;
     MouseMode mouse = MouseMode::Off;
@@ -822,6 +931,7 @@ void load_settings(const std::filesystem::path& pref_dir) {
         resolution = parse_resolution(text);
         antialias = parse_antialias(text);
         display = parse_display(text);
+        parse_refresh_rate(text, refresh_rate, refresh_rate_manual_hz);
         sound = parse_sound(text);
         volume = parse_volume(text);
         mouse = parse_mouse(text);
@@ -855,6 +965,11 @@ void load_settings(const std::filesystem::path& pref_dir) {
         display = parse_display(std::string("window = ") + env);
         std::fprintf(stderr, "[settings] OGRE_WINDOW=%s overrides the saved window mode\n", env);
     }
+    if (const char* env = std::getenv("OGRE_REFRESH_RATE"); env != nullptr && env[0] != '\0') {
+        parse_refresh_rate_value(env, refresh_rate, refresh_rate_manual_hz);
+        std::fprintf(stderr, "[settings] OGRE_REFRESH_RATE=%s overrides the saved refresh rate\n",
+                     env);
+    }
     // OGRE_SOUNDS=off|on and OGRE_VOLUME=<0..100>: the same rule. They let a
     // scripted run set the audio output without the overlay.
     if (const char* env = std::getenv("OGRE_SOUNDS"); env != nullptr && env[0] != '\0') {
@@ -877,13 +992,15 @@ void load_settings(const std::filesystem::path& pref_dir) {
     g_resolution = resolution;
     g_antialias = antialias;
     g_display = display;
+    g_refresh_rate = refresh_rate;
+    g_refresh_rate_manual_hz = refresh_rate_manual_hz;
     g_sound = sound;
     g_volume = volume;
     g_mouse = mouse;
+    ultramodern::set_speed_multiplier(static_cast<uint32_t>(speed));
     publish_audio_gain();
     publish_graphics();
     publish_mouse();
-    ultramodern::set_speed_multiplier(static_cast<uint32_t>(speed));
     // RESOLUTION and MSAA are experimental: report the value actually applied,
     // and say why a configured one is not.
     const bool experiments = experiments_enabled();
@@ -897,11 +1014,12 @@ void load_settings(const std::filesystem::path& pref_dir) {
     }
     std::fprintf(stderr,
                  "[settings] game speed x%d, widescreen %s, resolution %s, msaa %s, window %s, "
-                 "sounds %s, volume %d%%, mouse %s%s\n",
+                 "refresh_rate %s, sounds %s, volume %d%%, mouse %s%s\n",
                  speed, lowercase(widescreen_mode_label(static_cast<int>(widescreen))).c_str(),
                  lowercase(resolution_mode_label(static_cast<int>(resolution_mode()))).c_str(),
                  lowercase(antialias_mode_label(static_cast<int>(antialias_mode()))).c_str(),
                  lowercase(display_mode_label(static_cast<int>(display))).c_str(),
+                 refresh_rate_config_value(refresh_rate, refresh_rate_manual_hz).c_str(),
                  lowercase(sound_mode_label(static_cast<int>(sound))).c_str(), volume,
                  lowercase(mouse_mode_label(static_cast<int>(mouse))).c_str(),
                  experiments ? " (display experiments on)" : "");

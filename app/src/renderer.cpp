@@ -434,12 +434,28 @@ void set_application_user_config(RT64::Application* app, const ultramodern::rend
     const int resolution_index = static_cast<int>(config.res_option);
     const int antialias_index = static_cast<int>(config.msaa_option);
     const int window_index = static_cast<int>(config.wm_option);
-    fprintf(stderr, "[renderer] config: resolution %s (mult %.2f), msaa %s, window %s\n",
+    char refresh_buf[32];
+    switch (config.rr_option) {
+        case ultramodern::renderer::RefreshRate::Original:
+            snprintf(refresh_buf, sizeof(refresh_buf), "Original");
+            break;
+        case ultramodern::renderer::RefreshRate::Display:
+            snprintf(refresh_buf, sizeof(refresh_buf), "Display");
+            break;
+        case ultramodern::renderer::RefreshRate::Manual:
+            snprintf(refresh_buf, sizeof(refresh_buf), "Manual (%d)", config.rr_manual_value);
+            break;
+        default:
+            snprintf(refresh_buf, sizeof(refresh_buf), "?");
+            break;
+    }
+    fprintf(stderr, "[renderer] config: resolution %s (mult %.2f), msaa %s, window %s, refresh %s\n",
             resolution_index >= 0 && resolution_index < 3 ? kResolutionNames[resolution_index]
                                                           : "?",
             static_cast<double>(app->userConfig.resolutionMultiplier),
             antialias_index >= 0 && antialias_index < 4 ? kAntialiasNames[antialias_index] : "?",
-            window_index >= 0 && window_index < 2 ? kWindowNames[window_index] : "?");
+            window_index >= 0 && window_index < 2 ? kWindowNames[window_index] : "?",
+            refresh_buf);
     fflush(stderr);
 }
 

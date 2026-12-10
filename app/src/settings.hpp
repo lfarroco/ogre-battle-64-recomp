@@ -244,6 +244,21 @@ void set_display_mode(DisplayMode mode);
 // The WINDOW row's options as one string (radio markers and labels).
 std::string display_mode_text();
 
+enum class RefreshRateMode {
+    Original = 0,
+    Fixed60 = 1,
+    Display = 2,
+};
+
+constexpr int kRefreshRateModeCount = 3;
+
+const char* refresh_rate_mode_label(int index);
+RefreshRateMode refresh_rate_mode();
+int refresh_rate_mode_index();
+int refresh_rate_manual_hz();
+void set_refresh_rate_mode(RefreshRateMode mode);
+std::string refresh_rate_mode_text();
+
 // The SOUNDS row: the same two-option radio group as WIDESCREEN. `Off` queues
 // silence instead of skipping the buffer, because the runtime paces the game's
 // audio generation from the queued depth (`ultramodern::audio_dma_busy()` reads

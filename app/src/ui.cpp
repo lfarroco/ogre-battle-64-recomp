@@ -191,6 +191,18 @@ RadioLayout layout_display(const Font& font, int scale, int max_width, int curre
     return layout_radio(font, scale, max_width, display_labels(), current);
 }
 
+std::vector<std::string> refresh_rate_labels() {
+    std::vector<std::string> labels;
+    for (int i = 0; i < kRefreshRateModeCount; i++) {
+        labels.push_back(refresh_rate_mode_label(i));
+    }
+    return labels;
+}
+
+RadioLayout layout_refresh_rate(const Font& font, int scale, int max_width, int current) {
+    return layout_radio(font, scale, max_width, refresh_rate_labels(), current);
+}
+
 std::vector<std::string> sound_labels() {
     std::vector<std::string> labels;
     for (int i = 0; i < kSoundModeCount; i++) {
@@ -228,6 +240,7 @@ bool is_radio_row(Panel::RowKind kind) {
         case Panel::RowKind::Resolution:
         case Panel::RowKind::Antialias:
         case Panel::RowKind::Display:
+        case Panel::RowKind::RefreshRate:
         case Panel::RowKind::Sound:
         case Panel::RowKind::Mouse:
             return true;
@@ -250,6 +263,8 @@ int radio_row_current(Panel::RowKind kind) {
             return antialias_mode_index();
         case Panel::RowKind::Display:
             return display_mode_index();
+        case Panel::RowKind::RefreshRate:
+            return refresh_rate_mode_index();
         case Panel::RowKind::Sound:
             return sound_mode_index();
         case Panel::RowKind::Mouse:
@@ -266,6 +281,7 @@ int radio_row_count(Panel::RowKind kind) {
         case Panel::RowKind::Resolution:  return kResolutionModeCount;
         case Panel::RowKind::Antialias:   return kAntialiasModeCount;
         case Panel::RowKind::Display:     return kDisplayModeCount;
+        case Panel::RowKind::RefreshRate: return kRefreshRateModeCount;
         case Panel::RowKind::Sound:       return kSoundModeCount;
         case Panel::RowKind::Mouse:       return kMouseModeCount;
         default:                          return 0;
@@ -285,6 +301,8 @@ RadioLayout radio_row_layout(Panel::RowKind kind, const Font& font, int scale, i
             return layout_antialias(font, scale, max_width, current);
         case Panel::RowKind::Display:
             return layout_display(font, scale, max_width, current);
+        case Panel::RowKind::RefreshRate:
+            return layout_refresh_rate(font, scale, max_width, current);
         case Panel::RowKind::Mouse:
             return layout_mouse(font, scale, max_width, current);
         default:
@@ -314,6 +332,9 @@ RowAction store_radio_row(Panel::RowKind kind, int option) {
             break;
         case Panel::RowKind::Display:
             set_display_mode(static_cast<DisplayMode>(option));
+            break;
+        case Panel::RowKind::RefreshRate:
+            set_refresh_rate_mode(static_cast<RefreshRateMode>(option));
             break;
         case Panel::RowKind::Sound:
             set_sound_mode(static_cast<SoundMode>(option));
@@ -786,6 +807,7 @@ std::vector<Panel::Row> Panel::build_rows(Tab tab) const {
                 rows.push_back(Row{RowKind::Antialias, {}, 0, 0, -1});
             }
             rows.push_back(Row{RowKind::Display, {}, 0, 0, -1});
+            rows.push_back(Row{RowKind::RefreshRate, {}, 0, 0, -1});
             rows.push_back(Row{RowKind::Section, "AUDIO", 0, 0, -1});
             rows.push_back(Row{RowKind::Sound, {}, 0, 0, -1});
             rows.push_back(Row{RowKind::Volume, {}, 0, 0, -1});
@@ -987,6 +1009,8 @@ std::string Panel::left_text(size_t index) const {
             return "MSAA";
         case RowKind::Display:
             return "WINDOW";
+        case RowKind::RefreshRate:
+            return "REFRESH RATE";
         case RowKind::Sound:
             return "SOUNDS";
         case RowKind::Mouse:
@@ -1041,6 +1065,8 @@ std::string Panel::right_text_for(const Row& row) const {
             return antialias_mode_text();
         case RowKind::Display:
             return display_mode_text();
+        case RowKind::RefreshRate:
+            return refresh_rate_mode_text();
         case RowKind::Sound:
             return sound_mode_text();
         case RowKind::Mouse:
@@ -1164,6 +1190,7 @@ RowAction Panel::activate(size_t index, int direction) {
         case RowKind::Resolution:
         case RowKind::Antialias:
         case RowKind::Display:
+        case RowKind::RefreshRate:
         case RowKind::Sound:
         case RowKind::Mouse:
             // Left/Right and Space step the radio group, wrapping at the ends
