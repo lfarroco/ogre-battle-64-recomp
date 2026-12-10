@@ -53,8 +53,9 @@ No active deterministic crashes remain. `PLAN.md` item 16 (Item Randomizer save-
 - **Evidence:** [guides/hd-backgrounds.md](guides/hd-backgrounds.md).
 
 ### Bank-function hooks and base-function imports for mods (`PLAN.md` item 16, session 218)
-- **State:** Bank-function hooks are implemented and verified end-to-end: `tools/merge_mod_syms.py` (`make mod-syms`) merges all 44 bank sections into `mods/reference/dump.toml`, `BankFunctionEntry` carries `rom_size` (`tools/gen_bank_funcs.py`, `tools/stubmap.py`), `librecomp` holds a separate `bank_hook_sections_by_rom` registry outside `sections_info` (`patches/n64modernruntime-ob64.patch`, `app/src/bank_overlays.cpp`), and a test mod hooking `func_ovlE_80198D28` and `func_ovlC_801AFC2C` fired at runtime with zero `InvalidHook` errors (`build-null`, `build-app`, `make web`, `make patch-check` passing).
-- **Next step:** Register selected safe `.main` functions via `recomp::overlays::register_base_export` for `RECOMP_IMPORT` calls from mods.
+- **State:** Closed.
+  - **Bank-function hooks:** `tools/merge_mod_syms.py` (`make mod-syms`) merges all 44 bank sections into `mods/reference/dump.toml`, `BankFunctionEntry` carries `rom_size` (`tools/gen_bank_funcs.py`, `tools/stubmap.py`), `librecomp` holds a separate `bank_hook_sections_by_rom` registry outside `sections_info` (`patches/n64modernruntime-ob64.patch`, `app/src/bank_overlays.cpp`), and a test mod hooking `func_ovlE_80198D28` and `func_ovlC_801AFC2C` fired at runtime with zero `InvalidHook` errors.
+  - **Base-function exports:** `app/cmake/gen_base_exports.cmake` generates `base_exports.inc` at build time for `.main`, `.streamedA`, and `.streamedB` (1,292 unique permanently resident functions / 1,339 export names including 47 stripped `*_recomp` OS bridges), registered in `app/src/overlays.cpp` (`build-null`, `build-app`, `make web` passing); verified end-to-end with a test mod calling `osGetCount`, `func_80089534`, and `func_8016F500` (`"Heal Leaf"`) via `RECOMP_IMPORT("*", ...)`.
 - **Evidence:** [notes-bank-hooks.md](notes-bank-hooks.md), [HANDOFF-2026-10-03-session123.md](HANDOFF-2026-10-03-session123.md).
 
 ### Static cross-bank dispatch backlog (`PLAN.md` item 6)
@@ -75,7 +76,9 @@ No active deterministic crashes remain. `PLAN.md` item 16 (Item Randomizer save-
 - **Evidence:** [HANDOFF-2026-10-31-session207.md](HANDOFF-2026-10-31-session207.md), [HANDOFF-2026-10-26-session201.md](HANDOFF-2026-10-26-session201.md), [HANDOFF-2026-12-09-session224.md](HANDOFF-2026-12-09-session224.md).
 
 ### Browser 3D widescreen capture and deployed site check (`PLAN.md` items 21, 24)
-- **Next step:** Capture the 3D widescreen frame on an idle host (mission/dialogue route), and re-verify the deployed GitHub Pages bundle after session 219's `dist-web/` rebuild.
+- **State:** Closed.
+  - **Item 21 (3D widescreen):** Fixed `app/src/web_renderer.cpp` (`vertex_clip`) to gate the `0.75f` x-counter-scale to perspective projections only (`|m[3]| + |m[7]| + |m[11]| > 1e-6f`) so orthographic UI quads (such as the scene `0x0003` `NOTE` box parchment fill) no longer shrink inside their 2D borders. Verified via `make web`, `testdraw.cjs --flags 1024 --expect-dither`, and captured proof [proofs/web-mission-widescreen.png](proofs/web-mission-widescreen.png) (`851.77x480` 16:9 canvas, unstretched 3D terrain, full-width `NOTE` box).
+  - **Item 24 (GitHub Pages):** Verified `https://lfarroco.github.io/ogre-battle-64-recomp/` matches `origin/main` across all 6 assets by SHA-256 with `crossOriginIsolated: true`, `sharedArrayBuffer: true`, `swControlled: true`, and zero console/network errors.
 - **Evidence:** [HANDOFF-2026-10-25-session191.md](HANDOFF-2026-10-25-session191.md), [HANDOFF-2026-11-01-session209.md](HANDOFF-2026-11-01-session209.md).
 
 ## 6. Documentation & Reference Layer

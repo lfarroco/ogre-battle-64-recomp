@@ -8607,7 +8607,9 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
         // RT64's ProjectionProcessor::adjustProjectionMatrix scales the
         // projection's x column by 1/aspectRatioScale for an Expand pass. Its
         // 16:9 window against the game's 4:3 target is 1/(4/3) = 3/4.
-        if (widescreen_expand_) {
+        if (widescreen_expand_ &&
+            (std::fabs(st.projection.m[3]) + std::fabs(st.projection.m[7]) +
+             std::fabs(st.projection.m[11])) > 1e-6f) {
             pos.x *= 0.75f;
         }
         out.clip = pos;
