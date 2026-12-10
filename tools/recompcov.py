@@ -61,11 +61,39 @@ LOG_SCENE_RE = re.compile(r"^\[scene\] t=(\d+)ms id=0x([0-9A-Fa-f]+)")
 LOG_LOADED_RE = re.compile(r"loading overlay record rom=0x([0-9A-Fa-f]+) ram=0x([0-9A-Fa-f]+)")
 
 
+KNOWN_DATA_GAPS: dict[tuple[int, int], str] = {
+    (0x0DDF80, 0x0E4910): "known-data",
+}
+
+
+def classify_gap(lo: int, hi: int, rom: bytes) -> str:
+    if (lo, hi) in KNOWN_DATA_GAPS:
+        return KNOWN_DATA_GAPS[(lo, hi)]
+    word = rom[lo:lo + 4]
+    if len(word) < 4:
+        return "data"
+    if word == b"\x03\xe0\x00\x08":
+        return "code-like"
+    op = word[0] >> 2
+    return "code-like" if op in (2, 3, 4, 5, 6, 7, 9, 0x0F) else "data"
+
+
+def fmt_pct(covered: int, total: int) -> str:
+    if not total:
+        return "0.00%"
+    if covered == total:
+        return "100.00%"
+    pct = 100.0 * covered / total
+    if pct >= 99.995:
+        return f"{pct:.3f}%"
+    return f"{pct:.2f}%"
+
+
 def code_coverage():
     """Compiled ROM bytes vs the code span, via arenamap's ELF/section model."""
     try:
         import arenamap
-    except Exception as exc:  # pragma: no cover - import failure is reported
+    except Exception as exc:
         return {"error": f"cannot import tools/arenamap.py: {exc}"}
     elfs = [arenamap.load_elf(p) for p in sorted((ROOT / "build").glob("bank*.elf"))]
     elfs.append(arenamap.load_elf(ROOT / "build/ogrebattle64.elf"))
@@ -83,13 +111,18 @@ def code_coverage():
     gaps = []
     prev = lo0
     for lo, hi in merged:
-        if lo - prev > 0x1000:
-            word = rom[prev:prev + 4]
-            op = (word[0] >> 2) if word else 0
-            gaps.append({"lo": prev, "hi": lo, "size": lo - prev,
-                         "kind": "code-like" if op in (2, 3, 4, 5, 6, 7, 9, 0x0F) else "data"})
+        if lo > prev:
+            gaps.append({
+                "lo": prev,
+                "hi": lo,
+                "size": lo - prev,
+                "kind": classify_gap(prev, lo, rom),
+            })
         prev = max(prev, hi)
     span = hi0 - lo0
+    data_gap_bytes = sum(g["size"] for g in gaps if g["kind"] == "known-data")
+    code_span = span - data_gap_bytes
+    code_gaps = [g for g in gaps if g["kind"] != "known-data"]
     return {
         "sections": len(spans),
         "elfs": len(elfs),
@@ -97,8 +130,12 @@ def code_coverage():
         "span_lo": lo0,
         "span_hi": hi0,
         "span": span,
+        "data_gap_bytes": data_gap_bytes,
+        "code_span": code_span,
         "gaps": gaps,
-        "pct": 100.0 * covered / span if span else 0.0,
+        "code_gaps": code_gaps,
+        "raw_pct": 100.0 * covered / span if span else 0.0,
+        "pct": 100.0 * covered / code_span if code_span else 0.0,
     }
 
 
@@ -284,12 +321,16 @@ def main() -> int:
         if "error" in c:
             say(f"  code bytes: {c['error']}")
         else:
-            say(f"  compiled ROM bytes: 0x{c['covered']:X} of the code span "
-                f"0x{c['span_lo']:06X}..0x{c['span_hi']:06X} (0x{c['span']:X})")
-            say(f"  CODE COVERAGE: {c['pct']:.2f}%  "
-                f"({len(c['gaps'])} gap(s): "
-                + ", ".join(f"0x{g['lo']:06X}..0x{g['hi']:06X} {g['kind']}"
-                            for g in c["gaps"]) + ")")
+            say(f"  compiled ROM bytes: 0x{c['covered']:X} of code span 0x{c['code_span']:X} "
+                f"(raw 0x{c['span_lo']:06X}..0x{c['span_hi']:06X} = 0x{c['span']:X}, "
+                f"excl. 0x{c['data_gap_bytes']:X} known data; compiled sections include embedded .rodata/.data)")
+            gap_desc = ", ".join(
+                f"0x{g['lo']:06X}..0x{g['hi']:06X} (0x{g['size']:X}B {g['kind']})"
+                for g in c["gaps"]
+            ) or "none"
+            say(f"  CODE COVERAGE: {fmt_pct(c['covered'], c['code_span'])} "
+                f"(raw span: {fmt_pct(c['covered'], c['span'])}; "
+                f"{len(c['code_gaps'])} uncompiled gap(s), {len(c['gaps'])} total: {gap_desc})")
 
     d = result["dispatch"]
     say("== dispatch ==")

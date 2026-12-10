@@ -1011,11 +1011,21 @@ def check(regions, swap_ranges, strict_main: bool = False) -> int:
                 else:
                     bank_bad.append(line)
 
+    main_recs = [(r["lo"], r["hi"], r["name"]) for r in regions if r["kind"] == "main"]
+    if not main_recs and MAP_PATH.exists():
+        main_recs = [(lo, hi, name) for name, (lo, hi) in main_section_ranges().items()]
+    main_total = 0
     for path in sorted(RECOMP_DIR.glob("*.c")):
         for caller, caller_name, target, line_no in direct_calls(path):
-            if in_ranges(target, swap_ranges):
-                main_bad.append((target, f"{path.relative_to(ROOT)}:{line_no}: {caller_name} "
-                                         f"(0x{caller:08X}) calls 0x{target:08X} directly"))
+            if not in_ranges(target, swap_ranges):
+                continue
+            main_total += 1
+            caller_rec = record_of(caller, main_recs)
+            target_rec = record_of(target, main_recs)
+            if caller_rec is not None and caller_rec == target_rec:
+                continue
+            main_bad.append((target, f"{path.relative_to(ROOT)}:{line_no}: {caller_name} "
+                                     f"(0x{caller:08X}) calls 0x{target:08X} directly"))
 
     for line in bank_bad[:60]:
         print(f"cross_bank:   {line}")
@@ -1026,12 +1036,17 @@ def check(regions, swap_ranges, strict_main: bool = False) -> int:
           f"{len(bank_bad)} outside their own record")
     if main_bad:
         targets = sorted({t for t, _ in main_bad})
-        print(f"cross_bank: main unit: {len(main_bad)} direct call(s) into swappable RAM across "
-              f"{len(targets)} target(s) (known backlog; `dispatch --only` fixes them one by one)")
+        same_sec = main_total - len(main_bad)
+        print(f"cross_bank: main unit: {main_total} direct call(s) into swappable RAM, "
+              f"{len(main_bad)} outside their own section across {len(targets)} target(s) "
+              f"({same_sec} same-section skipped; `dispatch --only` fixes them one by one)")
         for t in targets[:12]:
             print(f"cross_bank:   0x{t:08X}  ({sum(1 for u, _ in main_bad if u == t)} site(s))")
         if len(targets) > 12:
             print(f"cross_bank:   ... and {len(targets) - 12} more")
+    elif main_total:
+        print(f"cross_bank: main unit: {main_total} direct call(s) into swappable RAM, "
+              f"0 outside their own section")
 
     if bank_bad:
         print("cross_bank: check FAILED - a unit defines a swappable range and calls into it.")

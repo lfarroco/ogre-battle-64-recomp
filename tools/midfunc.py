@@ -151,6 +151,43 @@ def contract(insns: list[Insn]) -> tuple[str, str]:
     return dedup(saved), dedup(inherited)
 
 
+JAL_C_RE = re.compile(r"^\s*// 0x([0-9A-Fa-f]{8}): jal\s+0x[0-9A-Fa-f]{8}")
+
+
+def dispatched_jal_sites(site_addrs: set[int]) -> set[int]:
+    if not site_addrs:
+        return set()
+    c_dirs = [os.path.join(REPO, "RecompiledFuncs")]
+    for entry in sorted(os.listdir(REPO)):
+        if entry.startswith("Bank") and entry.endswith("Funcs"):
+            full = os.path.join(REPO, entry)
+            if os.path.isdir(full):
+                c_dirs.append(full)
+    dispatched: set[int] = set()
+    for c_dir in c_dirs:
+        if not os.path.isdir(c_dir):
+            continue
+        for name in sorted(os.listdir(c_dir)):
+            if not name.endswith(".c"):
+                continue
+            pending: int | None = None
+            with open(os.path.join(c_dir, name), "r", errors="replace") as handle:
+                for line in handle:
+                    m = JAL_C_RE.match(line)
+                    if m:
+                        addr = int(m.group(1), 16)
+                        pending = addr if addr in site_addrs else None
+                        continue
+                    if pending is None:
+                        continue
+                    if "LOOKUP_FUNC(" in line:
+                        dispatched.add(pending)
+                        pending = None
+                    elif "(rdram, ctx);" in line or line.startswith("RECOMP_FUNC "):
+                        pending = None
+    return dispatched
+
+
 def main() -> int:
     filters = [a for a in sys.argv[1:] if not a.startswith("--")]
     show_all = "--all" in sys.argv
@@ -187,9 +224,22 @@ def main() -> int:
                 continue
             tails.append((name, prev_name, path, insns))
 
-    print("midfunc: %d function label(s), %d 'jal' site(s), %d fall-through tail(s)%s"
+    tails_with_callers = [(name, head, path, insns, callers.get(name, []))
+                          for name, head, path, insns in tails
+                          if callers.get(name)]
+    all_site_addrs = {addr for _, _, _, _, sites in tails_with_callers for addr, _ in sites}
+    dispatched = dispatched_jal_sites(all_site_addrs)
+    n_dispatched = sum(
+        1 for _, _, _, _, sites in tails_with_callers
+        if all(addr in dispatched for addr, _ in sites)
+    )
+    n_direct = len(tails_with_callers) - n_dispatched
+    n_zero = len(tails) - len(tails_with_callers)
+
+    print("midfunc: %d function label(s), %d 'jal' site(s), %d fall-through tail(s) "
+          "(%d with callers: %d dispatched, %d direct; %d with 0 callers)"
           % (len(functions), len(jal_sites), len(tails),
-             " (with callers)" if not show_all else ""))
+             len(tails_with_callers), n_dispatched, n_direct, n_zero))
     print()
     rows = []
     for name, head, path, insns in tails:
@@ -204,7 +254,16 @@ def main() -> int:
         saved, inherited = contract(insns)
         print("    reads before writing: frame/callee-saved %s | inherited caller-saved %s"
               % (saved, inherited))
-        print("    %d jal site(s): %s" % (count, ", ".join(
+        status = ""
+        if count:
+            n_disp = sum(1 for a, _ in sites if a in dispatched)
+            if n_disp == count:
+                status = " [dispatched]"
+            elif n_disp == 0:
+                status = " [direct]"
+            else:
+                status = " [%d/%d dispatched]" % (n_disp, count)
+        print("    %d jal site(s)%s: %s" % (count, status, ", ".join(
             "0x%08X (%s)" % (a, p) for a, p in sites[:6]) + (" ..." if count > 6 else "")))
         print()
     return 0
