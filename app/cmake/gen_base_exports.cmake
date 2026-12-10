@@ -1,0 +1,22 @@
+file(STRINGS "${INPUT}" _lines REGEX "^(static FuncEntry |\\};|    \\{ \\.func = )")
+
+set(_in_export_section FALSE)
+set(_entries "")
+
+foreach(_line IN LISTS _lines)
+    if(_line MATCHES "^static FuncEntry section_(6_main|9_streamedA|12_streamedB)_funcs\\[\\]")
+        set(_in_export_section TRUE)
+    elseif(_line MATCHES "^static FuncEntry " OR _line STREQUAL "};")
+        set(_in_export_section FALSE)
+    elseif(_in_export_section AND _line MATCHES "\\.func = ([A-Za-z0-9_]+)")
+        set(_sym "${CMAKE_MATCH_1}")
+        string(APPEND _entries "    { \"${_sym}\", ${_sym} },\n")
+        if(_sym MATCHES "_recomp$")
+            string(REGEX REPLACE "_recomp$" "" _stripped "${_sym}")
+            string(APPEND _entries "    { \"${_stripped}\", ${_sym} },\n")
+        endif()
+    endif()
+endforeach()
+
+set(_out "static const struct { const char* name; recomp_func_t* func; } kBaseFunctionExports[] = {\n${_entries}};\n")
+file(WRITE "${OUTPUT}" "${_out}")

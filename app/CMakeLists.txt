@@ -374,7 +374,20 @@ else()
     )
 endif()
 
-add_executable(ogrebattle64 ${OGRE_APP_SOURCES} ${OGRE_RENDERER_SOURCES})
+set(OGRE_BASE_EXPORTS_INC "${CMAKE_BINARY_DIR}/base_exports.inc")
+add_custom_command(
+    OUTPUT "${OGRE_BASE_EXPORTS_INC}"
+    COMMAND ${CMAKE_COMMAND}
+        "-DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/../RecompiledFuncs/recomp_overlays.inl"
+        "-DOUTPUT=${OGRE_BASE_EXPORTS_INC}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/gen_base_exports.cmake"
+    DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/../RecompiledFuncs/recomp_overlays.inl"
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/gen_base_exports.cmake"
+    COMMENT "Generating base_exports.inc from recomp_overlays.inl"
+)
+
+add_executable(ogrebattle64 ${OGRE_APP_SOURCES} ${OGRE_RENDERER_SOURCES} ${OGRE_BASE_EXPORTS_INC})
 
 # The distributed build has no console window. A default Windows link is a
 # console-subsystem binary, so launching the .exe allocates a console that shows
@@ -455,6 +468,7 @@ if (NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
 endif()
 
 target_include_directories(ogrebattle64 PRIVATE
+    ${CMAKE_BINARY_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/../RecompiledFuncs
     ${OGRE_TOOLS}/N64Recomp/include

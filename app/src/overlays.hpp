@@ -8,6 +8,8 @@ namespace ogre {
 // Must be called before recomp::start().
 void register_base_overlays();
 
+void register_base_exports();
+
 // Registers the recompiled boot streamed overlays (A/B/C) at their fixed load
 // addresses. Must be called after init_overlays() has run, i.e. from the
 // GameEntry on_init_callback.

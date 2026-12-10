@@ -8,8 +8,16 @@
 // Includes the generated section/reloc/function tables for the recompiled ELF:
 // defines `section_table`, `overlay_sections_by_index` and `num_sections`.
 #include "recomp_overlays.inl"
+#include "base_exports.inc"
 
 namespace ogre {
+
+void register_base_exports() {
+    for (const auto& entry : kBaseFunctionExports) {
+        recomp::overlays::register_base_export(entry.name, entry.func);
+    }
+    printf("[overlays] registered %zu base function exports\n", ARRLEN(kBaseFunctionExports));
+}
 
 // Registers the base code sections (entry + main) with the runtime overlay
 // system. Must run before the game starts (init_overlays clears its state).
@@ -25,6 +33,7 @@ void register_base_overlays() {
             .len = ARRLEN(overlay_sections_by_index),
         });
     printf("[overlays] registered %zu code sections\n", ARRLEN(section_table));
+    register_base_exports();
 }
 
 // -----------------------------------------------------------------------------
