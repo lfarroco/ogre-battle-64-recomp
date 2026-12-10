@@ -1,5 +1,7 @@
 # Ogre Battle 64: Person of Lordly Caliber (PC port)
 
+![Static Recompilation: 100%](https://img.shields.io/badge/static%20recompilation-100%25-brightgreen)
+
 Static recompilation of the N64 game *Ogre Battle 64: Person of Lordly Caliber*
 (USA, Rev A) to a native PC executable, using the [N64Recomp] toolchain.
 
@@ -33,7 +35,13 @@ recompilation.
 
 ## Status
 
-See [PLAN.md](PLAN.md) for the full plan, current status and technical findings.
+**100% static recompilation** (`tools/recompcov.py`):
+
+- **MIPS code:** 100.00% of the ROM code span (`0x001000..0x2B8B70`, excluding the `0x0DDF80..0x0E4910` data blob) is recompiled across 10 base sections and 45 streamed overlay records (35 bank units), totalling 5,038 registered function entries with 0 uncompiled code gaps and 0 ignored or stubbed functions.
+- **RSP microcodes:** audio (`0x8009E050`) and njpeg (`0x8009ED80`) microcodes are recompiled; F3DEX2 and S2DEX2 graphics lists are rendered by RT64 (native) and WebGL2 (browser).
+- **Playthrough verification:** runtime testing of unexercised late-game scenes and endings is ongoing.
+
+See [PLAN.md](PLAN.md) and [docs/BACKLOG.md](docs/BACKLOG.md) for the full plan, current status and open work.
 
 ## Directory layout
 
