@@ -63,6 +63,7 @@ Technical documentation for the Ogre Battle 64 (USA, Rev A) PC port project.
 | [Owned items: location in the battery save and the live RDRAM copy](notes-save-items.md) | Read-only research; no tracked file changed. Addresses are from `build/ogrebattle64.elf`. Scratch decoder `/tmp/decode_save.py` is not in the repo. |
 | [The tutorial crash: SIGBUS in the scene dispatcher](notes-tutorial-crash.md) | Read-only investigation. No game run by this session; the evidence is four macOS crash reports and the linked ELF. No tracked file changed except this one and the record files. |
 | [Tutorial (scene 0x17) item drops — where the granted id comes from](notes-tutorial-drops.md) | Read-only research. Evidence: `mips-linux-gnu-objdump -d build/.elf` plus raw ROM bytes (`assets/ogre64.z64`). Generated C was not used. No tracked file changed. |
+| [RT64 and Plume engineering findings](rt64-findings.md) | This document is a factual engineering record of bugs, hardware-accuracy fixes, and build or configuration gaps found in RT64 and Plume during the Ogre Battle 64 PC port. Upstream RT64 does not accept AI-authored contributions, so these findings are recorded here for human maintainers and reference. |
 <!-- END GENERATED: docs-other -->
 
 ## Handoff log
