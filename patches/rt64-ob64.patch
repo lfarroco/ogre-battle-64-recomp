@@ -1056,7 +1056,7 @@ index 7de5b69..30d9c84 100644
              }
  
 diff --git a/src/hle/rt64_rdp.cpp b/src/hle/rt64_rdp.cpp
-index a10c11a..debb102 100644
+index a10c11a..5451782 100644
 --- a/src/hle/rt64_rdp.cpp
 +++ b/src/hle/rt64_rdp.cpp
 @@ -5,9 +5,14 @@
@@ -1470,51 +1470,6 @@ index a10c11a..debb102 100644
          
          bool flushedState = state->checkDrawState();
  
-@@ -1322,6 +1635,44 @@ namespace RT64 {
-         RT64_LOG_PRINTF("RDP::drawTexRect(ulx %d, uly %d, lrx %d, lry %d, tile %u, uls %d, ult %d, dsdx %d, dtdy %d, flip %u)", ulx, uly, lrx, lry, tile, uls, ult, dsdx, dtdy, flip);
- #   endif
- 
-+        // OGRE: a tile with no texels cannot be sampled. `lrs == uls` or
-+        // `lrt == ult` means the tile covers zero texels (a one-texel-wide tile
-+        // is `lrs == uls + 4`), so the rectangle has nothing to fetch. RT64's
-+        // tile setup must round the sampling size up to at least one texel
-+        // (an empty texture cannot be decoded), which turns such a rectangle
-+        // into a solid block of whatever the stale TMEM row happens to hold.
-+        // Ogre Battle 64 leaves exactly such a tile behind at the end of its
-+        // title-screen cloud-layer loops and then draws six right-to-left
-+        // rectangles with it: the fabricated one-texel tile renders as an
-+        // opaque white band across the scene, while the hardware shows nothing
-+        // there (see the retail title screen). Skip the rectangle in that case.
-+        // A tile with `line == 0` is not configured at all and keeps RT64's
-+        // existing "no texture" handling.
-+        // OGRE_EMPTY_TILE=draw restores the previous behaviour for A/B runs
-+        // (the app's OGRE_FOG repair normally rewrites these rectangles to
-+        // sample the fog layer's own image, so they never reach this guard).
-+        {
-+            static const bool skipEmptyTile = [] {
-+                const char* v = getenv("OGRE_EMPTY_TILE");
-+                return (v == nullptr) || (strcmp(v, "skip") == 0);
-+            }();
-+            const auto &rectTile = tiles[tile];
-+            if (skipEmptyTile && (rectTile.line != 0) &&
-+                ((rectTile.lrs == rectTile.uls) || (rectTile.lrt == rectTile.ult))) {
-+                if (getenv("OGRE_EMPTY_TILE_TRACE") != nullptr) {
-+                    static uint32_t emptyTrace = 0;
-+                    if (++emptyTrace <= 20) {
-+                        fprintf(stderr, "[empty-tile] skipped rect %d,%d..%d,%d tile=%u uls=%u ult=%u lrs=%u lrt=%u\n",
-+                                (int)ulx, (int)uly, (int)lrx, (int)lry, (unsigned)tile,
-+                                (unsigned)rectTile.uls, (unsigned)rectTile.ult, (unsigned)rectTile.lrs,
-+                                (unsigned)rectTile.lrt);
-+                        fflush(stderr);
-+                    }
-+                }
-+                return;
-+            }
-+        }
-+
-         // Check if the texture needs to be updated.
-         DrawCall &drawCall = state->drawCall;
-         if (!drawCall.textureOn || (drawCall.textureTile != tile) || (drawCall.textureLevels != 1)) {
 diff --git a/src/hle/rt64_rdp.h b/src/hle/rt64_rdp.h
 index 84f4e7c..7cb42da 100644
 --- a/src/hle/rt64_rdp.h

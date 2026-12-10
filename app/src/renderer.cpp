@@ -484,14 +484,6 @@ ultramodern::renderer::GraphicsApi map_graphics_api(RT64::UserConfiguration::Gra
 //
 // Every skipped rectangle is logged with its decoded parameters so a run says
 // exactly what was removed.
-// Defined after nop_rect's walker (which drives it): repair one stale-tile
-// fog group. See the OGRE_FOG comment below.
-namespace fog {
-uint32_t repair(uint8_t* rdram, uint32_t layer, uint32_t settimg, uint32_t settile7,
-                uint32_t loadtile, uint32_t settile0, uint32_t tilesize, uint32_t uls, uint32_t ult,
-                uint32_t lrs, uint32_t lrt, int rect_s, int rect_t, bool verbose);
-}
-
 namespace nop_rect {
 
 struct Selector {
@@ -524,22 +516,6 @@ struct Walker {
     uint32_t index = 0;
     uint32_t removed = 0;
     uint32_t budget = 200000;
-    // OGRE_FOG: when set, the walker also repairs OB64's stale-tile fog pieces
-    // (see the fog namespace): the fog layer's own image replaces the texture
-    // setup the rectangle inherits.
-    bool fog_fix = false;
-    uint32_t fog_fixed = 0;
-    uint32_t fog_layer = 0;
-    uint32_t fog_settimg = 0, fog_settile7 = 0, fog_loadtile = 0, fog_settile0 = 0,
-             fog_tilesize = 0;
-    uint32_t fog_uls = 0, fog_ult = 0, fog_lrs = 0, fog_lrt = 0;
-    bool fog_white = false;
-    uint32_t fog_last_image = 0;
-    uint32_t fog_last_layer = 0;
-    uint32_t fog_dl = 0;             // display-list number, for traces
-    uint32_t fog_group_index = 0;    // white-group ordinal within this list
-    uint32_t fog_white_groups = 0;   // white-combiner groups seen
-    uint32_t fog_zero_groups = 0;    // ... whose inherited tile covers no texels
 
     uint32_t resolve(uint32_t addr) const {
         return (segments[(addr >> 24) & 0xFu] + (addr & 0x00FFFFFFu)) & 0x1FFFFFFFu;
@@ -575,32 +551,8 @@ struct Walker {
 
             if (op == 0xFD) {  // G_SETTIMG
                 timg = w1;
-                if (fog_fix) {
-                    fog_settimg = off;
-                }
                 off += 8;
                 continue;
-            }
-            if (fog_fix) {
-                if (op == 0xF5) {  // G_SETTILE
-                    if (p0(w1, 24, 3) == 7) {
-                        fog_settile7 = off;
-                    } else if (p0(w1, 24, 3) == 0) {
-                        fog_settile0 = off;
-                    }
-                } else if (op == 0xF4 || op == 0xF3) {  // G_LOADTILE / G_LOADBLOCK
-                    fog_loadtile = off;
-                } else if (op == 0xF2) {  // G_SETTILESIZE
-                    if (p0(w1, 24, 3) == 0) {
-                        fog_tilesize = off;
-                        fog_uls = p0(w0, 12, 12);
-                        fog_ult = p0(w0, 0, 12);
-                        fog_lrs = p0(w1, 12, 12);
-                        fog_lrt = p0(w1, 0, 12);
-                    }
-                } else if (op == 0xFC) {  // G_SETCOMBINE
-                    fog_white = (w1 == 0xFFFF73B9u);
-                }
             }
             if (op == 0xDB) {  // G_MOVEWORD: segment registers
                 if (((w0 >> 16) & 0xFF) == 0x06) {
@@ -640,34 +592,6 @@ struct Walker {
                         skip = true;
                         break;
                     }
-                }
-                if (fog_fix && fog_white) {
-                    ++fog_white_groups;
-                    if (fog_lrs == fog_uls || fog_lrt == fog_ult) {
-                        ++fog_zero_groups;
-                    }
-                    const int rect_s = int16_t(p0(rd32(rdram + off + 12), 16, 16)) / 32;
-                    const int rect_t = int16_t(p0(rd32(rdram + off + 12), 0, 16)) / 32;
-                    const uint32_t used_image =
-                        fog::repair(rdram, fog_layer, fog_settimg, fog_settile7, fog_loadtile,
-                                    fog_settile0, fog_tilesize, fog_uls, fog_ult, fog_lrs, fog_lrt,
-                                    rect_s, rect_t, verbose);
-                    static const bool fog_summary = (getenv("OGRE_FOG_SUMMARY") != nullptr);
-                    if (fog_summary) {
-                        fprintf(stderr,
-                                "[fog-group] dl=%u n=%u s=%d t=%d uls=%u ult=%u lrs=%u lrt=%u "
-                                "layer=%u used=0x%08X\n",
-                                fog_dl, fog_group_index, rect_s, rect_t, fog_uls, fog_ult,
-                                fog_lrs, fog_lrt, fog_layer, used_image);
-                        ++fog_group_index;
-                    }
-                    if (used_image != 0) {
-                        ++fog_fixed;
-                        fog_last_image = used_image;
-                        fog_last_layer = fog_layer;
-                        fog_layer = (fog_layer == 0) ? 2 : fog_layer + 1;
-                    }
-                    fog_white = false;  // the combiner applies to one group
                 }
                 if (skip && off + 24 <= 0x20000000u) {
                     if (verbose) {
@@ -1263,243 +1187,6 @@ struct State {
 
 }  // namespace tex_trace
 
-// --- OGRE_FOG: repair the stale-tile fog pieces ---------------------------
-//
-// OB64 draws each scrolling fog/cloud layer as a wrapped "layer image": a set
-// of `G_TEXRECT`s that mirror-sample a 64x64 image with the *white* combiner
-// (`FCFFFFFF FFFF73B9` = RGB ONE, ALPHA TEXEL0), so the image's own intensity
-// becomes a faint white overlay. The draw assumes the layer's image has been
-// uploaded into TMEM by the layer's loop, but that loop leaves a tile behind
-// that covers **no texels** (`SETTILESIZE t0 uls=0 ult=420 lrs=1276 lrt=420`
-// at the end of the 105-row cloud layer), so the sample collapses onto one
-// stale row - and RT64 paints an opaque white band instead of the fog (the
-// band this port showed on the title screen until session 35).
-//
-// The intended image is reachable: the game keeps its layer table at
-// `D_801B80E0`; `+0xFC + i*0x24` is layer `i`'s record, whose first word
-// points at an image record (`+8` = the image data; height above it, then
-// width, then the siz/fmt code bytes). This pass rewrites the texture setup
-// the rectangle inherits (the last `SETTIMG` / `SETTILE t7` / `LOADTILE` /
-// `SETTILE t0` / `SETTILESIZE t0` before it) so the pieces sample the layer's
-// own image. `OGRE_FOG=0` disables it; `OGRE_FOG_TRACE=1` reports repairs.
-namespace fog {
-
-constexpr uint32_t kLayerTable = 0x801B80E0;  // D_801B80E0: layer table pointer
-
-inline uint32_t rd32(const uint8_t* p) {
-    uint32_t v;
-    std::memcpy(&v, p, sizeof(v));
-    return v;
-}
-
-inline uint32_t p0(uint32_t w, uint8_t pos, uint8_t bits) {
-    return (w >> pos) & ((1u << bits) - 1u);
-}
-
-inline void put32(uint8_t* rdram, uint32_t off, uint32_t w) {
-    std::memcpy(rdram + off, &w, sizeof(w));
-}
-
-struct Image {
-    uint32_t address = 0;
-    uint32_t size = 0;
-    uint32_t width = 0, height = 0;
-    uint32_t siz = 0, fmt = 0;
-};
-
-// The image record the game's layer `index` draws, or 0 when it is not usable.
-inline bool layer_image(uint8_t* rdram, uint32_t index, uint32_t& rec) {
-    const uint32_t table = rd32(rdram + (kLayerTable - 0x80000000u));
-    if (table < 0x80000000u || table >= 0x80800000u) {
-        return false;
-    }
-    const uint32_t entry = (table - 0x80000000u) + 0xFCu + index * 0x24u;
-    if (entry + 8 > 0x20000000u) {
-        return false;
-    }
-    rec = rd32(rdram + entry);
-    return rec >= 0x80000000u && rec < 0x80800000u;
-}
-
-// The record's fields, read the way the game reads them (the runtime stores
-// each word byte-reversed, so a byte field at logical offset `o` lives at
-// `o ^ 3` and a 16-bit field at `o` lives at the two bytes starting at `o ^ 2`).
-inline bool read_image(uint8_t* rdram, uint32_t rec, Image& img) {
-    const uint32_t o = rec - 0x80000000u;
-    if (o + 8 > 0x20000000u) {
-        return false;
-    }
-    const uint8_t* p = rdram + o;
-    img.siz = p[3 ^ 3];              // logical byte 3
-    img.fmt = p[2 ^ 3];              // logical byte 2
-    img.height = p[(4 ^ 2)] | (p[(5 ^ 2)] << 8);
-    img.width = p[(6 ^ 2)] | (p[(7 ^ 2)] << 8);
-    img.address = rec + 8;
-    if (img.siz > 3 || img.fmt > 4 || img.width == 0 || img.height == 0 || img.width > 256 ||
-        img.height > 256 || img.address >= 0x80800000u) {
-        return false;
-    }
-    // Bits per texel for the G_IM_SIZ_* codes (0 = 4b, 1 = 8b, 2 = 16b, 3 = 32b).
-    const uint32_t bits = 4u << img.siz;
-    const uint32_t bytes_per_row = (img.width * bits) / 8u;
-    img.size = bytes_per_row * img.height;
-    return img.size != 0 && img.address + img.size <= 0x80800000u;
-}
-
-// OGRE_FOG_SCALE=<percent>: stage a copy of the layer's image in scratch RDRAM
-// with its intensity scaled, so the fog can be made more or less prominent than
-// the raw asset (whose mean intensity is only 0.05). The copy lives in the last
-// 64 KiB of RDRAM, which OB64 leaves untouched (its data ends at 4 MiB and this
-// port runs with the 8 MiB expansion); the first use reports it if that area is
-// not zero, since a game that grew into 8 MiB would collide here.
-inline uint32_t stage_scaled_image(uint8_t* rdram, const Image& img, uint32_t scale) {
-    constexpr uint32_t kScratch = 0x007F0000u;
-    constexpr uint32_t kScratchBytes = 0x4000u;  // 16 KiB: room for a 256x256 8b image
-    if (img.size == 0 || img.size > kScratchBytes) {
-        return img.address;
-    }
-    static bool checked = false;
-    if (!checked) {
-        checked = true;
-        bool dirty = false;
-        for (uint32_t i = 0; i < kScratchBytes; ++i) {
-            if (rdram[kScratch + i] != 0) {
-                dirty = true;
-                break;
-            }
-        }
-        if (dirty) {
-            fprintf(stderr,
-                    "[fog] scratch area 0x%06X is not zero; OGRE_FOG_SCALE cannot be used "
-                    "safely in this scene (using the unscaled image)\n",
-                    kScratch);
-            fflush(stderr);
-            return img.address;
-        }
-    }
-    const uint32_t src = img.address - 0x80000000u;
-    for (uint32_t i = 0; i < img.size; ++i) {
-        const uint32_t v = (uint32_t(rdram[src + i]) * scale + 50u) / 100u;
-        rdram[kScratch + i] = uint8_t(v > 255u ? 255u : v);
-    }
-    return kScratch + 0x80000000u;
-}
-
-// Rewrite the texture setup a zero-area rectangle inherits so it samples the
-// fog layer's own image. Returns the image address the repair installed, or 0
-// when no repair was applied (the caller reports it).
-inline uint32_t repair(uint8_t* rdram, uint32_t layer, uint32_t settimg, uint32_t settile7,
-                       uint32_t loadtile, uint32_t settile0, uint32_t tilesize, uint32_t uls,
-                       uint32_t ult, uint32_t lrs, uint32_t lrt, int rect_s, int rect_t,
-                       bool verbose) {
-    // A zero-area tile is the marker: a one-texel tile is `lrs == uls + 4`.
-    if (!(lrs == uls || lrt == ult)) {
-        return 0;
-    }
-    if (settimg == 0 || settile7 == 0 || loadtile == 0 || settile0 == 0 || tilesize == 0) {
-        return 0;
-    }
-    uint32_t rec = 0;
-    Image img;
-    if (!layer_image(rdram, layer, rec) || !read_image(rdram, rec, img)) {
-        return 0;
-    }
-    // Every white group in the frame is a fog piece. The title screen has three:
-    // the layer wrap behind the logo (the first group, `s = 63..0`) and the
-    // bottom-of-screen sweep (later groups of one-screen-row-tall rectangles
-    // whose `t` walks one texture row and whose `s` walks the width). They all
-    // inherit the cloud loop's zero-area tail tile, which names a row of the
-    // *cloud* texture rather than the layer's image.
-    //
-    // The sweep's `s` runs past 64 (it walks a 320-wide cloud texture: `s` up to
-    // ~118 texels), so the repaired tile wraps (see `masks`/`maskt` below)
-    // instead of the group being dropped — dropping it is what made the fog
-    // blink on and off. Only a group with a negative coordinate cannot be
-    // repaired at all; it keeps a valid one-row tile so RT64 reads the row the
-    // loop left behind instead of a fabricated one.
-    if ((rect_s < 0) || (rect_t < 0)) {
-        // Keep the row the loop left behind and give it a one-texel height, so
-        // RT64 decodes exactly that row out of TMEM.
-        const uint32_t oneRow = 0xF2000000u | (uls << 12) | ult;
-        const uint32_t oneRowLr = ((lrs > uls ? lrs : uls) << 12) | (ult + 4);
-        put32(rdram, tilesize, oneRow);
-        put32(rdram, tilesize + 4, oneRowLr);
-        return 0;
-    }
-    const uint32_t bytes_per_row = (img.width * (4u << img.siz)) / 8u;
-    const uint32_t line = std::max(bytes_per_row / 8u, 1u);  // SETTILE `line` in 64-bit words
-    // G_SETTILESIZE / G_LOADTILE carry uls/ult/lrs/lrt in **quarter-texel**
-    // units, not texels: the game's own tiles use `lrs = (width - 1) * 4` (e.g.
-    // 320 texels -> lrs = 1276). Encoding the texel extents directly declared a
-    // 64x64 image as a ~16x16 tile, so the repaired rectangles sampled a
-    // clamped corner of the fog image and drew nothing.
-    const uint32_t last = (((img.width - 1) * 4u) << 12) | ((img.height - 1) * 4u);
-
-    // OGRE_FOG_SCALE=<percent> (default 100 = the asset as the game authored it).
-    //
-    // The fog's opacity is not a number we choose: the game's combiner is
-    // `RGB = ONE, ALPHA = TEXEL0` with alpha compare off and blend colour alpha 0
-    // (`othermode_l = 0x00504240`), so the overlay is white modulated by the
-    // sampled texel's alpha, which for the layer table's 64x64 `G_IM_FMT_I`
-    // images is simply their intensity (mean 12.9/255 = 5.1%, peak 52/255 =
-    // 20.4%). This knob exists only to stage a scaled copy in scratch RDRAM for
-    // A/B runs; 100 means "use the game's own image", and a retail emulator
-    // capture measures the port's `©1999 QUEST` fog at 112-116% of a 45% build
-    // (i.e. the raw asset) in the clean cloud region below the copyright.
-    static const uint32_t scale = [] {
-        const char* v = getenv("OGRE_FOG_SCALE");
-        return (v != nullptr) ? uint32_t(strtoul(v, nullptr, 10)) : 100u;
-    }();
-    const uint32_t image_address =
-        (scale == 100u) ? img.address : stage_scaled_image(rdram, img, scale);
-    if (getenv("OGRE_FOG_TRACE") != nullptr) {
-        fprintf(stderr, "[fog] scale=%u src=0x%08X staged=0x%08X size=%u\n", scale, img.address,
-                image_address, img.size);
-        fflush(stderr);
-    }
-    // G_SETTIMG: fmt/siz/width + the image address.
-    put32(rdram, settimg, 0xFD000000u | (img.fmt << 21) | (img.siz << 19) | (img.width - 1));
-    put32(rdram, settimg + 4, image_address);
-    // G_SETTILE for the load tile (7) and the draw tile (0): same image at
-    // TMEM offset 0. The draw tile wraps: the sweep's `s` walks to ~118 texels
-    // (it is written against a 320-wide cloud texture), so without a mask the
-    // samples past the edge would be clamped away. `masks`/`maskt` are the log2
-    // of the wrap size, so this only applies to the power-of-two layer images;
-    // anything else keeps the game's clamp.
-    const uint32_t tile_w0 =
-        0xF5000000u | (img.fmt << 21) | (img.siz << 19) | (line << 9);
-    const auto mask_bits = [](uint32_t n) -> uint32_t {
-        uint32_t bits = 0;
-        while ((1u << bits) < n) {
-            ++bits;
-        }
-        return ((1u << bits) == n) ? bits : 0;
-    };
-    const uint32_t masks = mask_bits(img.width);
-    const uint32_t maskt = mask_bits(img.height);
-    put32(rdram, settile7, tile_w0);
-    put32(rdram, settile7 + 4, 7u << 24);
-    put32(rdram, settile0, tile_w0);
-    put32(rdram, settile0 + 4, (maskt << 14) | (masks << 4));
-    // G_LOADTILE: the whole image into the load tile (uls/ult = 0,0).
-    put32(rdram, loadtile, 0xF4000000u);
-    put32(rdram, loadtile + 4, (7u << 24) | last);
-    // G_SETTILESIZE for the draw tile: the rectangle's texture coordinates are
-    // tile-relative, so the tile spans the whole image.
-    put32(rdram, tilesize, 0xF2000000u);
-    put32(rdram, tilesize + 4, last);
-    if (verbose) {
-        fprintf(stderr,
-                "[fog] layer %u image=0x%08X %ux%u siz=%u fmt=%u line=%u rect s=%d t=%d -> "
-                "repaired a zero-area group\n",
-                layer, img.address, img.width, img.height, img.siz, img.fmt, line, rect_s, rect_t);
-        fflush(stderr);
-    }
-    return image_address;
-}
-
-}  // namespace fog
-
 // --- RT64Renderer ---------------------------------------------------------
 
 class RT64Renderer final : public ultramodern::renderer::RendererContext {
@@ -1986,50 +1673,6 @@ class RT64Renderer final : public ultramodern::renderer::RendererContext {
                             dl_count_, st.black_draws, blackDraws);
                 }
                 fflush(stderr);
-            }
-        }
-
-        // OGRE_FOG: repair OB64's stale-tile fog/cloud "wrap" pieces (see the
-        // helper above). Runs on the game's own display list, before RT64
-        // parses it; OGRE_FOG=0 turns it off.
-        {
-            // OGRE_FOG=alternate applies the repair on even display lists only,
-            // so two consecutive presents differ by exactly what the repair
-            // draws (a phase-matched A/B for a single run).
-            static const int fogMode = [] {
-                const char* v = getenv("OGRE_FOG");
-                if (v == nullptr) return 1;
-                if (strcmp(v, "0") == 0) return 0;
-                if (strcmp(v, "alternate") == 0) return 2;
-                return 1;
-            }();
-            const bool fogEnabled =
-                (fogMode == 1) || ((fogMode == 2) && (((dl_count_ / 2) % 2) == 0));
-            if (fogEnabled) {
-                static const bool fogVerbose = (getenv("OGRE_FOG_TRACE") != nullptr);
-                static const std::vector<nop_rect::Selector> noSelectors;
-                static uint32_t fogFrames = 0;
-                ++fogFrames;
-                nop_rect::Walker walker{app_->core.RDRAM, &noSelectors, fogVerbose, {}, 0, 0, 200000};
-                walker.fog_fix = true;
-                walker.fog_dl = dl_count_;
-                walker.walk(task->t.data_ptr & 0x1FFFFFFF, 1);
-                if ((walker.fog_fixed != 0) && (fogFrames <= 2)) {
-                    fprintf(stderr, "[fog] dl=%u repaired %u group(s)\n", dl_count_,
-                            walker.fog_fixed);
-                    fflush(stderr);
-                }
-                // OGRE_FOG_SUMMARY=1: one line per display list, so a fog group
-                // that is repaired on some frames and not others (a blink) is
-                // visible next to the captured frames.
-                if (getenv("OGRE_FOG_SUMMARY") != nullptr) {
-                    fprintf(stderr,
-                            "[fog-summary] dl=%u ptr=0x%08X repaired=%u last_layer=%u "
-                            "last_image=0x%08X white=%u zero=%u\n",
-                            dl_count_, (uint32_t)task->t.data_ptr, walker.fog_fixed,
-                            walker.fog_last_layer, walker.fog_last_image, walker.fog_white_groups,
-                            walker.fog_zero_groups);
-                }
             }
         }
 
