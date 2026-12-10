@@ -1536,6 +1536,30 @@ registered by `register_base_overlays()`, which are the ELF's own sections
 (`app/src/bank_overlays.cpp`) is not covered by that map and is unproven; start
 with functions in the base sections.
 
+### Modding SDK header (`mods/include/ogre64.h`)
+
+`mods/include/ogre64.h` is a standalone C99 freestanding header for code mods
+compiled with `-nostdinc -ffreestanding`. Include it with `-I mods/include` (or
+`-I ../include` from a mod directory under `mods/`).
+
+It provides:
+
+- Freestanding fixed-width types (`u8`..`u64`, `s8`..`s64`, `f32`, `f64`) and
+  the `RECOMP_*` section macros (compatible with `modding.h`).
+- Typed volatile pointers, structs (`OgreInventorySlot`, `OgreObjectDropEntry`,
+  `OgreSpriteEntry`, `OgreSceneDescriptor`), and inline accessors for verified
+  guest-RAM globals (`ogre_active_scene_id()`, `ogre_request_scene()`,
+  `ogre_chaos_frame()`, `ogre_gold()`, `OGRE_INVENTORY_278`, `OGRE_INVENTORY_40`,
+  `OGRE_SAVE_IMAGE`, etc.).
+- Hook-name string macros (`OGRE_FN_*`) verified against `mods/reference/dump.toml`
+  for resident base functions and streamed bank functions.
+- Typed `RECOMP_IMPORT("*", ...)` declarations and `static inline` wrappers
+  (`ogre_log`, `ogre_os_get_count`, `ogre_consumable_name`,
+  `ogre_checksum_sum_seeded`, `ogre_asset_size`, `ogre_lz_decompress`,
+  `ogre_save_slot_validate`, `ogre_memcpy`, `ogre_bzero`, `ogre_malloc`, etc.)
+  backed by `base_exports.inc` and `librecomp`. Unused imports in the header are
+  dropped by `RecompModTool` and add no runtime dependencies.
+
 ### Four runtime fixes this needed
 
 All four are in `patches/n64modernruntime-ob64.patch`; without them a hook either fails
