@@ -1148,6 +1148,8 @@ The game runs end to end. A build boots the publisher stills, the title, the New
 Game opening, the map, missions and battles, the tutorial, the shop, the
 Organize Screen, the credits, the ending and the attract loop.
 
+- **Windows startup stays visible over a borderless fullscreen program (2026-12-03).** `app/src/sdl_platform.cpp` keeps `WS_EX_TOPMOST` on the game window while another visible window covers that monitor, and clears it when the monitor is clear. Click-through overlays, no-activate overlays, cloaked windows and the desktop shell are skipped, so an ordinary desktop never sets the style. See `docs/DECISIONS.md` and `docs/HANDOFF-2026-12-03-session225.md`.
+
 - **Item Randomizer save-load SIGBUS fixed and open-work backlog documented (session 220).**
   `context_from_regenerated_list` (`tools/N64ModernRuntime/librecomp/src/mods.cpp`)
   translated every code-section relocation's `target_section` from its ELF
