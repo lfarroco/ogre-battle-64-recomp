@@ -2214,6 +2214,19 @@ ultramodern::input::callbacks_t make_input_callbacks() {
 }
 
 
+// OGRE_AUDIO_SWAP=0 (also off/false/no) keeps the RDRAM pair order on output.
+static bool audio_swap_channels() {
+    static const bool swap = [] {
+        const char* v = getenv("OGRE_AUDIO_SWAP");
+        if (v == nullptr || v[0] == '\0') {
+            return true;
+        }
+        return !(strcmp(v, "0") == 0 || strcmp(v, "off") == 0 || strcmp(v, "false") == 0 ||
+                 strcmp(v, "no") == 0);
+    }();
+    return swap;
+}
+
 static void queue_audio_samples(int16_t* samples, size_t count) {
     extern Platform g_platform;
     if (g_platform.audio_device == 0 || samples == nullptr || count == 0) {
@@ -2225,20 +2238,28 @@ static void queue_audio_samples(int16_t* samples, size_t count) {
     // (`ultramodern::audio_dma_busy()` reads `get_frames_remaining`), so a mute
     // that queued nothing would leave the AI idle and make the game overproduce.
     const int gain = audio_gain_percent();
-    if (gain >= 100) {
-        SDL_QueueAudio(g_platform.audio_device, samples,
-                       static_cast<Uint32>(count * sizeof(int16_t)));
-        return;
-    }
+    // Channel order: the AI reads 32-bit words with the left sample in the
+    // upper halfword. RDRAM holds those words in host order, so the first
+    // int16 of each pair in host memory is the right sample, and SDL wants
+    // left first. Swap each pair (Zelda64Recomp's queue_samples does the same
+    // on this runtime). OGRE_AUDIO_SWAP=0 plays the pairs unswapped, for a
+    // listening comparison.
+    const bool swap = audio_swap_channels();
     // Scale into a scratch buffer rather than in place: `samples` points into
     // the game's RDRAM, and the next AI buffer may already be live there.
-    static std::vector<int16_t> scaled;
-    scaled.resize(count);
-    for (size_t i = 0; i < count; i++) {
-        scaled[i] = static_cast<int16_t>(static_cast<int32_t>(samples[i]) * gain / 100);
+    static std::vector<int16_t> out;
+    const size_t frames = count / 2;
+    out.resize(frames * 2);
+    for (size_t i = 0; i < frames; i++) {
+        const int32_t first = samples[i * 2 + 0];
+        const int32_t second = samples[i * 2 + 1];
+        const int32_t left = swap ? second : first;
+        const int32_t right = swap ? first : second;
+        out[i * 2 + 0] = static_cast<int16_t>(gain >= 100 ? left : left * gain / 100);
+        out[i * 2 + 1] = static_cast<int16_t>(gain >= 100 ? right : right * gain / 100);
     }
-    SDL_QueueAudio(g_platform.audio_device, scaled.data(),
-                   static_cast<Uint32>(count * sizeof(int16_t)));
+    SDL_QueueAudio(g_platform.audio_device, out.data(),
+                   static_cast<Uint32>(out.size() * sizeof(int16_t)));
 }
 
 static size_t get_audio_frames_remaining() {
