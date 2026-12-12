@@ -1148,6 +1148,18 @@ The game runs end to end. A build boots the publisher stills, the title, the New
 Game opening, the map, missions and battles, the tutorial, the shop, the
 Organize Screen, the credits, the ending and the attract loop.
 
+- **The native build runs the audio task on the submitting thread (session
+  227).** `submit_rsp_task` runs `M_AUDTASK` on the game thread that submits it
+  in the native build too, as the browser build has since session 205, and
+  queues `sp_complete()` after the task returns. On the SP task thread a graphics
+  completion posts the same `OS_EVENT_SP` message, so the audio thread
+  `func_80080F78` could return from its wait on `0x800C49E8` before its own task
+  finished: 350 of 4500 waits at `OGRE_SPEED=4` and 98 of 2250 with
+  `OGRE_TRACE_HOOKS=1`, after session 223's dummy removal. Inline, 0 in every
+  run. `OGRE_AUDIO_INLINE=0` restores the task thread. The title arrives about
+  0.4 s later at 1x. This is pull request 3 rebased; see
+  `docs/HANDOFF-2026-12-07-session227.md`.
+
 - **Item Randomizer save-load SIGBUS fixed and open-work backlog documented (session 220).**
   `context_from_regenerated_list` (`tools/N64ModernRuntime/librecomp/src/mods.cpp`)
   translated every code-section relocation's `target_section` from its ELF
@@ -2626,7 +2638,11 @@ holds the evidence.
     registered). `deliver_pending_direct_sends()` also short-circuits on an atomic
     empty count. See `docs/HANDOFF-2026-10-01-session117.md`,
     `docs/HANDOFF-2026-12-08-session222.md`, and
-    `docs/HANDOFF-2026-12-09-session223.md`.
+    `docs/HANDOFF-2026-12-09-session223.md`. Follow-up (session 227): with the
+    dummy gone, the shared `OS_EVENT_SP` completion still released some audio
+    waits early on the SP task thread, so the native build now runs `M_AUDTASK`
+    inline as the browser does (`OGRE_AUDIO_INLINE=0` restores the task thread).
+    See `docs/HANDOFF-2026-12-07-session227.md`.
 13. **The browser build assigns gamepads to N64 controllers 2-4. Closed (session
     153).** The native fix for issue #13 landed in `app/src/sdl_platform.cpp` (the
     first pad takes slot 0), while `app/web/web.js` placed gamepads in slots 1..3

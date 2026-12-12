@@ -94,6 +94,22 @@ no output ([rsp-microcode.md](../guides/rsp-microcode.md),
 and flags a non-gfx task that the stub swallowed. `--check` fails on one
 ([diagnostics.md](../guides/diagnostics.md) → "`tools/runlog.py`").
 
+The runtime runs an audio task on the game thread that submits it
+(`submit_rsp_task` in `patches/n64modernruntime-ob64.patch`) and queues the SP
+completion after the task returns. Graphics tasks go to the gfx thread and njpeg
+tasks to the SP task thread. A mutex in `recomp::rsp::run_task` serializes the
+DMEM image that the recompiled microcodes share. The audio thread
+`func_80080F78` fills the one command list at `0x80136110`, sends the task
+message `0x800C4B50` (its `OSTask` is at `0x800C4B60`) to the task manager
+`func_80089200` on `0x800E8B14`, and waits on `0x800C49E8`. The task manager
+starts the task, waits on the SP event queue `0x800E8BBC`, and then replies on
+`0x800C49E8`. `sp_complete()` posts the same message for a graphics task and an
+audio task, so on the task thread a graphics completion can release the audio
+thread while the microcode still reads the list. The browser build has run audio
+inline since session 205 and the native build since session 227.
+`OGRE_AUDIO_INLINE=0` restores the task-thread path for an A/B
+([session 227](../HANDOFF-2026-12-07-session227.md)).
+
 ## Recompiling a microcode
 
 RSPRecomp's `text_address` is a label base, not an address. It must equal the
@@ -197,6 +213,11 @@ schedule tuned at 1x misses the title ([AGENTS.md](../../AGENTS.md) rule 9).
 | `0x8020A910` | `yield_branch_8020A910` | bankN unit-list loop | code | Backward branch (bne v0,zero,0x8020A814) exempted from N64Recomp yield_self (yield_work_loop_branches). | 112 | high |
 | `0x801DA2C0` | `yield_branch_801DA2C0` | bankN Use-Item loop | code | Backward branch in func_ovlN_801DA248 exempted from N64Recomp yield_self (yield_work_loop_branches). | 90 | high |
 | `0x801D0C08` | `yield_branch_801D0C08` | bankN object-list loop | code | Backward branch (bnel v0,v1,0x801D0BC4) in func_ovlN_801D0B78 exempted from N64Recomp yield_self. | 98 | high |
+| `0x80080F78` | `audio_task_send` |  | function | stores the list pointer and size into 0x800C4B90/0x800C4B94, sends the task message 0x800C4B50 to 0x800E8B14 with osSendMesg (0x80080FD4) and blocks on 0x800C49E8 with osRecvMesg (0x80080FE8) | 227 | high |
+| `0x80089200` | `sp_task_manager` | t18 | function | receives a task message on 0x800E8B14 (0x8008923C), starts msg+0x10 (func_80093A00, func_80093C0C), waits on 0x800E8BBC (0x800892D0), then sends *(msg+0x54) to *(msg+0x50) (0x80089318-0x80089324) | 227 | high |
+| `0x800C4B50` | `audio_task_msg` | task message | struct | the audio task message func_80080F78 sends; OSTask at +0x10 (0x800C4B60), reply queue pointer at +0x50 (0x800C49E8) | 227 | high |
+| `0x800E8BBC` | `sp_event_mq` | OSMesgQueue | struct | 0x800E8B14 + 0xA8; func_80089200 waits on it after each task start. The runtime sp_complete() posts one message here per graphics task and per audio task | 227 | high |
+| `0x80136110` | `audio_cmd_list` |  | buffer | the only audio command list: data_ptr of every audio task ([rsp] task type=2 ... data_ptr=0x80136110) | 227 | high |
 <!-- END GENERATED: addresses:addresses -->
 
 ## Evidence
@@ -215,6 +236,8 @@ schedule tuned at 1x misses the title ([AGENTS.md](../../AGENTS.md) rule 9).
   njpeg and audio microcodes are recompiled, and every other task gets the stub;
   `text_address` is the IMEM label base.
 - [gbi.md](gbi.md) — the F3DEX2 and S2DEX2 ucodes and their task types.
+- [session 227](../HANDOFF-2026-12-07-session227.md) — audio tasks run on the
+  submitting thread in the native build too.
 - [symbols.md](../symbols.md) — the task queue, its push and process functions,
   `g_current_task` and the frame update.
 - [AGENTS.md](../../AGENTS.md) — rules 4, 8, 9 and 14, and the verified facts for
