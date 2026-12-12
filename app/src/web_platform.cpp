@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -212,10 +213,23 @@ static void queue_audio_samples(int16_t* samples, size_t count) {
         return;
     }
 
+    // Channel order: the AI's left sample is the upper halfword of each 32-bit
+    // word, and RDRAM holds words in host order, so the first int16 of each
+    // pair is the right sample. The worklet plays ring[base] as left, so swap
+    // each pair here (as sdl_platform.cpp does). OGRE_AUDIO_SWAP=0 (from the
+    // page's query string) keeps the RDRAM order.
+    static const bool swap = [] {
+        const char* v = getenv("OGRE_AUDIO_SWAP");
+        return v == nullptr || v[0] == '\0' ||
+               !(strcmp(v, "0") == 0 || strcmp(v, "off") == 0 || strcmp(v, "false") == 0 ||
+                 strcmp(v, "no") == 0);
+    }();
+    const size_t first = swap ? 1 : 0;
+    const size_t second = swap ? 0 : 1;
     uint32_t idx = head;
     for (size_t i = 0; i < frames; ++i, ++idx) {
-        g_audio_ring[((idx & mask) << 1) + 0] = samples[i * 2 + 0];
-        g_audio_ring[((idx & mask) << 1) + 1] = samples[i * 2 + 1];
+        g_audio_ring[((idx & mask) << 1) + 0] = samples[i * 2 + first];
+        g_audio_ring[((idx & mask) << 1) + 1] = samples[i * 2 + second];
     }
     // Publish the samples before advancing head (release pairs with the
     // worklet's Atomics.load).
