@@ -175,7 +175,7 @@ def render_table(rows: list[dict[str, str]]) -> str:
 
 def reference_pages() -> list[tuple[Path, dict[str, str]]]:
     pages: list[tuple[Path, dict[str, str]]] = []
-    for path in sorted(REF.glob("*.md")):
+    for path in sorted(REF.glob("*.md"), key=lambda p: p.name):
         if path.name == "README.md":
             continue
         meta, _ = parse_front_matter(read_text(path))
@@ -266,7 +266,7 @@ def best_summary(text: str) -> str:
 
 def guide_rows() -> list[tuple[str, str, str]]:
     rows = []
-    for path in sorted((DOCS / "guides").glob("*.md")):
+    for path in sorted((DOCS / "guides").glob("*.md"), key=lambda p: p.name):
         text = read_text(path)
         summary = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", best_summary(text))
         summary = summary.replace("*", "")
@@ -324,7 +324,7 @@ def render_guide_index(prefix: str) -> str:
 def handoff_rows() -> list[tuple[int, str, str, str]]:
     """(session, date, filename, short summary), newest first."""
     rows: list[tuple[int, str, str, str]] = []
-    for path in sorted(DOCS.glob("HANDOFF-*.md")):
+    for path in sorted(DOCS.glob("HANDOFF-*.md"), key=lambda p: p.name):
         match = HANDOFF_FILE_RE.match(path.name)
         if not match:
             continue
@@ -348,7 +348,7 @@ def other_docs() -> list[tuple[str, str, str]]:
     """Top-level docs that are neither a reference page, a guide nor a log."""
     skip = {"README.md", "DECISIONS.md", "STATUS-LOG.md", "scenes.md", "symbols.md"}
     rows = []
-    for path in sorted(DOCS.glob("*.md")):
+    for path in sorted(DOCS.glob("*.md"), key=lambda p: p.name):
         if path.name in skip or path.name.startswith("HANDOFF-"):
             continue
         text = read_text(path)
@@ -502,7 +502,7 @@ def check_registry(rows: list[dict[str, str]]) -> list[str]:
 
 def check_handoff_refs() -> list[str]:
     errors: list[str] = []
-    for path in sorted(REF.glob("*.md")):
+    for path in sorted(REF.glob("*.md"), key=lambda p: p.name):
         text = read_text(path)
         for match in HANDOFF_RE.finditer(text):
             if not (DOCS / match.group(0)).exists():
@@ -528,7 +528,7 @@ def check_front_matter() -> list[str]:
 
 def check_handoffs() -> list[str]:
     errors: list[str] = []
-    files = sorted(DOCS.glob("HANDOFF-*.md"))
+    files = sorted(DOCS.glob("HANDOFF-*.md"), key=lambda p: p.name)
     for path in files:
         if not HANDOFF_FILE_RE.match(path.name):
             errors.append(
@@ -677,7 +677,7 @@ def cmd_unregistered(args: argparse.Namespace) -> int:
     if args.files:
         paths = [Path(name) for name in args.files]
     else:
-        handoffs = sorted(DOCS.glob("HANDOFF-*.md"), reverse=True)
+        handoffs = sorted(DOCS.glob("HANDOFF-*.md"), key=lambda p: p.name, reverse=True)
         if not handoffs:
             print("docindex: no handoff found", file=sys.stderr)
             return 1

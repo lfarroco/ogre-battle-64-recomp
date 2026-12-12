@@ -483,11 +483,23 @@ int main(int argc, char** argv) {
     // This is the Windows equivalent of running from a terminal, and the quickest
     // way to see where a boot stops (Zelda64Recomp's Windows build has the same
     // `--show-console` switch). It never runs unless the variable is set.
+    //
+    // Both branches keep a standard handle that the parent already redirected to
+    // a file or a pipe (`ogrebattle64.exe ... > run.log 2>&1`, `| tee`). Reopening
+    // such a stream on CONOUT$ sent the whole log to the terminal and left the
+    // redirect target empty. Only a stream with no handle, or one on a character
+    // device (a console), is moved to the console.
+    const bool stdout_redirected = std_handle_is_redirected(STD_OUTPUT_HANDLE);
+    const bool stderr_redirected = std_handle_is_redirected(STD_ERROR_HANDLE);
     if (getenv("OGRE_CONSOLE") != nullptr && GetConsoleWindow() == nullptr && AllocConsole()) {
         FILE* console = nullptr;
         freopen_s(&console, "CONIN$", "r", stdin);
-        freopen_s(&console, "CONOUT$", "w", stdout);
-        freopen_s(&console, "CONOUT$", "w", stderr);
+        if (!stdout_redirected) {
+            freopen_s(&console, "CONOUT$", "w", stdout);
+        }
+        if (!stderr_redirected) {
+            freopen_s(&console, "CONOUT$", "w", stderr);
+        }
         SetConsoleOutputCP(CP_UTF8);
         disable_console_quick_edit();
     }
@@ -497,12 +509,12 @@ int main(int argc, char** argv) {
     // Explorer has none, so it fails and is ignored). This runs before
     // crash_log::install so the capture forwards to the console like any other
     // terminal.
-    else if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+    else if (!(stdout_redirected && stderr_redirected) && AttachConsole(ATTACH_PARENT_PROCESS)) {
         FILE* console = nullptr;
-        if (!std_handle_is_redirected(STD_OUTPUT_HANDLE)) {
+        if (!stdout_redirected) {
             freopen_s(&console, "CONOUT$", "w", stdout);
         }
-        if (!std_handle_is_redirected(STD_ERROR_HANDLE)) {
+        if (!stderr_redirected) {
             freopen_s(&console, "CONOUT$", "w", stderr);
         }
         disable_console_quick_edit();

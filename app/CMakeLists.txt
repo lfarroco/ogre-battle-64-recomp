@@ -141,9 +141,15 @@ add_subdirectory(${OGRE_TOOLS}/N64ModernRuntime ${CMAKE_BINARY_DIR}/N64ModernRun
 # the nested submodule, which a submodule update would discard. cl.exe rejects
 # `-include`, and it declares malloc() through <stdexcept> on every supported
 # version, so the flag is limited to clang and gcc.
+# clang-cl reports CMAKE_CXX_COMPILER_ID as Clang and uses the MSVC frontend.
+# That frontend ignores `-include` and then compiles the next token as a source
+# file (`no such file or directory: 'cstdlib'`). The MSVC headers still declare
+# malloc() through <stdexcept>, so the flag stays off when
+# CMAKE_CXX_COMPILER_FRONTEND_VARIANT is MSVC.
 # The target compiles C sources too, and `-include cstdlib` has no meaning in C,
 # so the pre-include is limited to C++ compilations.
-if (TARGET rabbitizer AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+if (TARGET rabbitizer AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU"
+        AND NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
     target_compile_options(rabbitizer PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-include;cstdlib>")
 endif()
 
