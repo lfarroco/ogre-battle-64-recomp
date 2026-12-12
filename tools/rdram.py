@@ -47,6 +47,7 @@ bytes that *are* there and names the ROM offset they came from. The
 
 from __future__ import annotations
 
+import os
 import re
 import struct
 import sys
@@ -64,11 +65,46 @@ def parse_addr(text: str) -> int:
     return value
 
 
+JR_RA_ROM = bytes.fromhex("03E00008")   # `jr $ra` as the ROM stores it
+JR_RA_HOST = bytes.fromhex("0800E003")  # the same word in a little-endian host image
+
+
+def detect_order(data: bytes) -> str:
+    """`rom` or `host` for an RDRAM image; `OGRE_RDRAM_ORDER=rom|host` overrides.
+
+    The first MiB holds the game's code, where `jr $ra` appears thousands of
+    times; whichever spelling of it is more common is the image's order.
+    """
+    forced = os.environ.get("OGRE_RDRAM_ORDER", "").strip().lower()
+    if forced in ("rom", "host"):
+        return forced
+    head = data[:0x100000]
+    rom = sum(1 for i in range(0, len(head) - 3, 4) if head[i:i + 4] == JR_RA_ROM)
+    host = sum(1 for i in range(0, len(head) - 3, 4) if head[i:i + 4] == JR_RA_HOST)
+    return "host" if host > rom else "rom"
+
+
+def swap_words(data: bytes) -> bytes:
+    """Reverse each 4-byte group: host order <-> ROM order."""
+    out = bytearray(data)
+    n = len(out) & ~3
+    out[0:n:4], out[1:n:4], out[2:n:4], out[3:n:4] = out[3:n:4], out[2:n:4], out[1:n:4], out[0:n:4]
+    return bytes(out)
+
+
 class Dump:
     def __init__(self, path: str) -> None:
         self.path = path
-        self.data = open(path, "rb").read()
+        self.data = Path(path).read_bytes()
         self.base = RDRAM_BASE
+        # Two writers, two byte orders (session 226, measured on the army name
+        # "Blue Knights" at 0x80196A78): `OGRE_RAM_KEY` full images store ROM
+        # order ("Blue"); the console `dump`/`snap` and the `OGRE_DUMP_RDRAM` exit
+        # dump fwrite host memory, little-endian words ("eulB"). The accessors
+        # below read ROM order, so a host-order image is normalised here.
+        self.order = detect_order(self.data)
+        if self.order == "host":
+            self.data = swap_words(self.data)
         # The whole dump in logical (guest) byte order: logical[off] ==
         # d.byte(0x80000000 + off). The file already stores the logical bytes in
         # order, so this is a straight copy. An earlier version transposed each

@@ -1624,7 +1624,7 @@ void console_exec(const std::string& line_in) {
         const float sy = (ntok > 4) ? (float)atof(tok[4].c_str()) : 0.0f;
         if (!ok || ntok < 2) {
             printf("[console] press <buttons> [polls] [stickx] [sticky]: buttons are `+`-joined names"
-                   " (start,a,b,up,down,left,right,cu,cd,cl,cr,zl,zr,l,r,none);"
+                   " (start,a,b,z,l,r,up,down,left,right,cu,cd,cl,cr,none);"
                    " `press none 60 -1 0` is a full-left analog stick for 60 polls\n");
         } else {
             console_press(mask, polls, sx, sy);
@@ -1639,7 +1639,14 @@ void console_exec(const std::string& line_in) {
         if (!range_check(addr, count * 4)) {
             printf("[console] out of RDRAM: 0x%08X\n", addr);
         } else if (cmd == "rb") {
-            std::string s = fmt_bytes(rdram + ((addr & 0x1FFFFFFFu) ^ 3u), count);
+            // Logical bytes are XOR-3 inside each word, so each byte is read on
+            // its own. A contiguous run from `addr ^ 3` is right only for one
+            // byte (session 226: `rb 80196A78 12` printed "BinK s" for "Blue K").
+            uint8_t logical[256 * 4];
+            for (uint32_t i = 0; i < count; i++) {
+                logical[i] = console_byte(rdram, addr + i);
+            }
+            std::string s = fmt_bytes(logical, count);
             printf("[console] bytes 0x%08X: %s\n", addr, s.c_str());
         } else {
             for (uint32_t i = 0; i < count; i++) {

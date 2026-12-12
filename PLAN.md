@@ -1148,6 +1148,12 @@ The game runs end to end. A build boots the publisher stills, the title, the New
 Game opening, the map, missions and battles, the tutorial, the shop, the
 Organize Screen, the credits, the ending and the attract loop.
 
+- **Windows clang-cl build (2026-12-03).** `app/CMakeLists.txt` does not pass
+  rabbitizer `-include cstdlib` when `CMAKE_CXX_COMPILER_FRONTEND_VARIANT` is
+  MSVC. clang-cl ignores `-include` and then fails on a source file named
+  `cstdlib`. `build-dist/ogrebattle64.exe` links with the static-SDL2 Release
+  configuration, and `OGRE_SMOKE=1` exits 0. See `docs/DECISIONS.md`.
+
 - **Item Randomizer save-load SIGBUS fixed and open-work backlog documented (session 220).**
   `context_from_regenerated_list` (`tools/N64ModernRuntime/librecomp/src/mods.cpp`)
   translated every code-section relocation's `target_section` from its ELF
