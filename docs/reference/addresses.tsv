@@ -230,3 +230,8 @@ address	name	kind	page	section	note	evidence	session	confidence
 0x80074C1C	save_image_load	code	reference/save	addresses	lw -31816	Loads the cached image pointer; resolves to 0x800A83B8.	217	high
 0x800754D4	save_signature_addr	code	reference/save	addresses	addiu -32192	Forms the signature address; resolves to 0x800A8240.	217	high
 0x8009DDE0	asset_cache_store	code	reference/assets	addresses	sw -17040	Stores the payload size; resolves to 0x800ABD70.	217	high
+0x80080F78	audio_task_send	function	reference/runtime	addresses		stores the list pointer and size into 0x800C4B90/0x800C4B94, sends the task message 0x800C4B50 to 0x800E8B14 with osSendMesg (0x80080FD4) and blocks on 0x800C49E8 with osRecvMesg (0x80080FE8)	227	high
+0x80089200	sp_task_manager	function	reference/runtime	addresses	t18	receives a task message on 0x800E8B14 (0x8008923C), starts msg+0x10 (func_80093A00, func_80093C0C), waits on 0x800E8BBC (0x800892D0), then sends *(msg+0x54) to *(msg+0x50) (0x80089318-0x80089324)	227	high
+0x800C4B50	audio_task_msg	struct	reference/runtime	addresses	task message	the audio task message func_80080F78 sends; OSTask at +0x10 (0x800C4B60), reply queue pointer at +0x50 (0x800C49E8)	227	high
+0x800E8BBC	sp_event_mq	struct	reference/runtime	addresses	OSMesgQueue	0x800E8B14 + 0xA8; func_80089200 waits on it after each task start. The runtime sp_complete() posts one message here per graphics task and per audio task	227	high
+0x80136110	audio_cmd_list	buffer	reference/runtime	addresses		the only audio command list: data_ptr of every audio task ([rsp] task type=2 ... data_ptr=0x80136110)	227	high
