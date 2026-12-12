@@ -523,6 +523,18 @@ void poll_scene() {
     }
     first = false;
     last = now;
+    // The dispatcher stores the running id masked with 0x1F
+    // (docs/reference/scene-dispatch.md), so a larger value was written by
+    // something else: early in boot this word holds leftover data (0x19E8,
+    // with "MUSI" in the descriptor word). Say so, in a line without `id=`, so
+    // tools/runlog.py's timeline does not count it as a scene change.
+    if (now > 0x1F) {
+        fprintf(stderr, "[scene] t=%lldms 0x800E810E holds 0x%04X, not a scene id (the dispatcher "
+                        "stores id & 0x1F); ignored\n",
+                (long long)scene_elapsed_ms(), now);
+        fflush(stderr);
+        return;
+    }
     // The descriptor word is only meaningful while a scene is active: during
     // boot the game leaves a stale, non-KSEG0 value there, and dereferencing it
     // (descriptor + 0x10) walks off RDRAM and dies with SIGBUS. Validate it.
