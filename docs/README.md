@@ -75,6 +75,7 @@ line when it has one, and otherwise its first paragraph.
 <!-- BEGIN GENERATED: handoff-index -->
 | Session | Date | Handoff | Summary |
 |---|---|---|---|
+| 229 | 2026-12-12 | [229](HANDOFF-2026-12-12-session229.md) | Session 229 handoff — the game's audio can be captured and checked without an output device. `OGRE_AUDIO_CAPTURE=<path.wav>` writes every AI buffer to a WAV file. |
 | 224 | 2026-12-09 | [224](HANDOFF-2026-12-09-session224.md) | Session 224 handoff — moved `test_draw()` scratch addresses in `app/src/web_renderer.cpp` from `0x00C00000..0x00D15800` to `0x00500000..0x00615800`. Every framebuffer upload. |
 | 223 | 2026-12-09 | [223](HANDOFF-2026-12-09-session223.md) | Session 223 handoff — removed the `0x800C49E8` audio auto-response shim and closed `PLAN.md` item 12. Runtime tracing (`OGRE_DEBUG_TRACES=1`) corrected the earlier assumption. |
 | 222 | 2026-12-08 | [222](HANDOFF-2026-12-08-session222.md) | Session 222 handoff — fast-path gating for `recomp_trace_entry` and `recomp_trace_return`, plus renderer entry-count sweep gating. `PLAN.md` item 12(b) tracked the. |

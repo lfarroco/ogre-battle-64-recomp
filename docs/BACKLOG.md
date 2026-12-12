@@ -41,6 +41,16 @@ No active deterministic crashes remain. `PLAN.md` item 16 (Item Randomizer save-
 - **Next step:** Measure `OGRE_DL_TRACE=1` on Windows with `OGRE_SNAP` unset vs `OGRE_SNAP=1`.
 - **Evidence:** [HANDOFF-2026-10-01-session116.md](HANDOFF-2026-10-01-session116.md).
 
+### Stereo channels are probably reversed in native and browser playback (session 229)
+- **State:** The AI reads 32-bit words with the left sample in the upper halfword. RDRAM holds words in host order, so the first `int16` of each pair in host memory is the right sample. `queue_audio_samples` in `app/src/sdl_platform.cpp` passes the pairs to SDL unchanged, and `app/src/web_platform.cpp` plus `app/web/audio-worklet.js` play `ring[base]` as left, so both builds play the right channel on the left. The game's output is stereo: left and right differ in 95% of the title's frames (`OGRE_AUDIO_CAPTURE`). Zelda64Recomp, on the same runtime, swaps each pair in its `queue_samples` ("to correct for the address xor caused by endianness handling").
+- **Next step:** Ask the developer to confirm by ear with a sound whose side is known, then swap the pair in both `queue_audio_samples` functions. The capture already writes left first.
+- **Evidence:** `docs/HANDOFF-2026-12-12-session229.md`.
+
+### The mission scene produces less audio than real time (session 229)
+- **State:** On the suspend-save route (`build-null`, Windows, `OGRE_NO_AUDIO=1`), every scene before the mission produces audio at 0.997-1.005 of real time with `OGRE_AUDIO_CAPTURE_DEVICE_MODEL=1`. Scene `0x03` produces 0.915 over 22.5 s, and 0.82-0.83 in its last 10 s. Without the device model the same window produces 0.935 and 0.852 while earlier windows read 1.035, so the shortfall is not caused by the model. A real output device would underrun there.
+- **Next step:** Count audio tasks (`OGRE_RSP_TRACE=1`) and VI retraces in that window against the earlier scenes, to separate a starved audio thread from a game that generates fewer buffers. Repeat with the RT64 build.
+- **Evidence:** `docs/HANDOFF-2026-12-12-session229.md`.
+
 ### Native `RESTART GAME` verification in RT64/Metal (`PLAN.md` item 25)
 - **State:** Verified on macOS RT64/Metal (`build-app`, `OGRE_OVERLAY_AT_MS=10000 OGRE_OVERLAY_TAB=main OGRE_OVERLAY_KEYS="down,return"`): generation 1 tore down RT64/Metal/SDL cleanly (`rc=0`), spawned generation 2 via `posix_spawn`, and generation 2 re-initialized RT64/Metal and rendered scene `0x04` display lists with no crash log.
 - **Next step:** Verify the relaunch path on Windows (`_wspawnv`).

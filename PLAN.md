@@ -1148,6 +1148,15 @@ The game runs end to end. A build boots the publisher stills, the title, the New
 Game opening, the map, missions and battles, the tutorial, the shop, the
 Organize Screen, the credits, the ending and the attract loop.
 
+- **Audio capture and checks (session 229).** `OGRE_AUDIO_CAPTURE=<path.wav>`
+  records the game's AI output (left first, before the gain) with a per-buffer
+  index, also under `OGRE_NO_AUDIO=1`; `OGRE_AUDIO_CAPTURE_DEVICE_MODEL=1` paces a
+  deviceless run like an output device. `tools/audiocheck.py` measures the
+  production rate, gaps, clipping, boundary clicks, silence and per-scene level,
+  and `--check` turns it into an assertion. First findings, in `docs/BACKLOG.md`
+  §3: stereo is probably reversed in both builds, and the mission scene produces
+  0.915 of real time. See `docs/HANDOFF-2026-12-12-session229.md`.
+
 - **Item Randomizer save-load SIGBUS fixed and open-work backlog documented (session 220).**
   `context_from_regenerated_list` (`tools/N64ModernRuntime/librecomp/src/mods.cpp`)
   translated every code-section relocation's `target_section` from its ELF

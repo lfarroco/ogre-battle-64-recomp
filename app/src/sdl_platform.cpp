@@ -1,4 +1,5 @@
 #include "ram_key.hpp"
+#include "audio_capture.hpp"
 #include "sdl_platform.hpp"
 #include "synth_frame.hpp"
 #include "bank_overlays.hpp"
@@ -2216,6 +2217,11 @@ ultramodern::input::callbacks_t make_input_callbacks() {
 
 static void queue_audio_samples(int16_t* samples, size_t count) {
     extern Platform g_platform;
+    // OGRE_AUDIO_CAPTURE: the game's samples, before the device check (so a
+    // run with OGRE_NO_AUDIO=1 is captured too) and before the gain.
+    if (ogre::audio_capture::enabled() || ogre::audio_capture::device_model_enabled()) {
+        ogre::audio_capture::write(samples, count, g_platform.audio_frequency);
+    }
     if (g_platform.audio_device == 0 || samples == nullptr || count == 0) {
         return;
     }
@@ -2244,6 +2250,10 @@ static void queue_audio_samples(int16_t* samples, size_t count) {
 static size_t get_audio_frames_remaining() {
     extern Platform g_platform;
     if (g_platform.audio_device == 0) {
+        // OGRE_AUDIO_CAPTURE_DEVICE_MODEL=1: the depth a device would report.
+        if (ogre::audio_capture::device_model_enabled()) {
+            return ogre::audio_capture::model_frames_remaining(g_platform.audio_frequency);
+        }
         return 0;
     }
     return SDL_GetQueuedAudioSize(g_platform.audio_device) / sizeof(int16_t);
@@ -2253,6 +2263,7 @@ static void set_audio_frequency(uint32_t frequency) {
     extern Platform g_platform;
     if (frequency != g_platform.audio_frequency) {
         open_audio(g_platform, frequency);
+        ogre::audio_capture::note_frequency(frequency);
     }
 }
 

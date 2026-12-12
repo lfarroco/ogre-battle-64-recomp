@@ -466,6 +466,39 @@ invisible inside 23k lines of gfx chatter and this prints them with their ucode,
 data and `data_ptr` on one screen. `--check` is the assertion a future
 `make smoke` should use.
 
+### Audio capture — `OGRE_AUDIO_CAPTURE` and `tools/audiocheck.py` (session 229)
+
+The game's audio can be recorded and measured without an output device:
+
+```sh
+OGRE_NO_AUDIO=1 OGRE_SCENE=title OGRE_EXIT_AFTER_MS=30000 \
+OGRE_AUDIO_CAPTURE=/tmp/title.wav OGRE_AUDIO_CAPTURE_DEVICE_MODEL=1 \
+  ./build-null/ogrebattle64 assets/ogre64.z64
+python3 tools/audiocheck.py /tmp/title.wav --check --expect-sound 04 --rate-tolerance 0.02
+```
+
+`app/src/audio_capture.cpp` writes each AI buffer from `queue_audio_samples`
+(`app/src/sdl_platform.cpp`) before the device check and before the gain, and
+one index line per buffer with the wall-clock time and the active scene.
+
+Channel order: the AI reads 32-bit words with the left sample in the upper
+halfword, and RDRAM holds those words in host order, so the first `int16` of
+each pair in host memory is the right sample. The capture swaps each pair.
+Zelda64Recomp, on the same runtime, swaps the same way in its `queue_samples`.
+
+`tools/audiocheck.py` (standard library only) reports the length, the
+production rate (audio seconds over wall seconds), the longest gap between
+buffers, clipping runs, clicks at buffer boundaries, silence, how much of the
+signal is stereo, and RMS/peak/silence per scene. `--check` applies limits
+(`--expect-sound`, `--expect-silence`, `--rate-tolerance`, `--max-gap-ms`,
+`--max-clicks`, `--max-clip-runs`) and exits 1 on a failure, 2 on an unreadable
+file. `tests/unit/test_audiocheck.py` covers it with synthetic captures.
+
+The production rate is meaningful only with `OGRE_AUDIO_CAPTURE_DEVICE_MODEL=1`
+or a real device. Without either, the runtime reports an empty AI queue
+(`get_frames_remaining` returns 0), `osAiGetStatus` never reads busy, and the
+game produces about 3.5% more audio than real time.
+
 ### `tools/rdram.py ... image` — is the buffer blank or an image?
 
 ```sh
