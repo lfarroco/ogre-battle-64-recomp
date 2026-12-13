@@ -1,3 +1,4 @@
+#include "audio_output.hpp"
 #include "ram_key.hpp"
 #include "sdl_platform.hpp"
 #include "synth_frame.hpp"
@@ -588,6 +589,14 @@ void PadList::close_all() {
     }
 }
 
+// The output stage the device callback drains (audio_output.hpp). The game's
+// audio thread pushes into it from queue_audio_samples.
+static ogre::audio_out::Stream g_audio_stream;
+
+static void audio_device_callback(void*, Uint8* stream, int len) {
+    g_audio_stream.pull(reinterpret_cast<int16_t*>(stream), static_cast<size_t>(len) / (2 * sizeof(int16_t)));
+}
+
 void open_audio(Platform& platform, uint32_t frequency) {
     if (platform.audio_device != 0) {
         SDL_CloseAudioDevice(platform.audio_device);
@@ -604,17 +613,27 @@ void open_audio(Platform& platform, uint32_t frequency) {
         fprintf(stderr, "[SDL] OGRE_NO_AUDIO: no output device opened\n");
         return;
     }
+    // The device pulls from the port's output stage (audio_output.hpp) instead
+    // of SDL's queue, so a shortfall fades out and back in instead of cutting to
+    // silence, and the queue is kept deeper than the runtime's 52 ms cushion.
+    const ogre::audio_out::Config config = ogre::audio_out::config_from_env();
+    g_audio_stream.reset(frequency, config);
     SDL_AudioSpec want{};
     want.freq = static_cast<int>(frequency);
     want.format = AUDIO_S16SYS;
     want.channels = 2;
     want.samples = 512;
+    want.callback = audio_device_callback;
+    want.userdata = nullptr;
     platform.audio_device = SDL_OpenAudioDevice(nullptr, 0, &want, nullptr, 0);
     platform.audio_frequency = frequency;
     if (platform.audio_device == 0) {
         fprintf(stderr, "[SDL] Failed to open audio device: %s\n", SDL_GetError());
         return;
     }
+    fprintf(stderr, "[audio] output stage: target %u ms, rate control up to %.0f%% below %.0f%% of it, %s\n",
+            config.target_ms, config.max_slowdown * 100.0, config.slow_below * 100.0,
+            config.fade_frames != 0 ? "gaps fade out and in" : "OGRE_AUDIO_SMOOTH=0: gaps are silence");
     SDL_PauseAudioDevice(platform.audio_device, 0);
 }
 
@@ -2258,8 +2277,21 @@ static void queue_audio_samples(int16_t* samples, size_t count) {
         out[i * 2 + 0] = static_cast<int16_t>(gain >= 100 ? left : left * gain / 100);
         out[i * 2 + 1] = static_cast<int16_t>(gain >= 100 ? right : right * gain / 100);
     }
-    SDL_QueueAudio(g_platform.audio_device, out.data(),
-                   static_cast<Uint32>(out.size() * sizeof(int16_t)));
+    g_audio_stream.push(out.data(), frames);
+    // One line per 10 s of output in which the stage had to step in, so a play
+    // test's log says when and how much the game fell behind the device.
+    static uint64_t window_frames = 0;
+    window_frames += frames;
+    if (window_frames >= static_cast<uint64_t>(g_platform.audio_frequency) * 10) {
+        window_frames = 0;
+        const ogre::audio_out::Stats st = g_audio_stream.take_stats();
+        if (st.gaps != 0 || st.slowed_frames != 0) {
+            const double per_ms = g_platform.audio_frequency / 1000.0;
+            fprintf(stderr, "[audio] t=%lldms last 10 s: %llu gap(s), %.0f ms concealed, %.0f ms slowed\n",
+                    (long long)SDL_GetTicks64(), (unsigned long long)st.gaps, st.concealed_frames / per_ms,
+                    st.slowed_frames / per_ms);
+        }
+    }
 }
 
 static size_t get_audio_frames_remaining() {
@@ -2267,7 +2299,9 @@ static size_t get_audio_frames_remaining() {
     if (g_platform.audio_device == 0) {
         return 0;
     }
-    return SDL_GetQueuedAudioSize(g_platform.audio_device) / sizeof(int16_t);
+    // The queue minus the stage's extra depth, so the runtime's 52 ms cushion
+    // keeps the stage's target queued (audio_output.hpp).
+    return g_audio_stream.reported_samples();
 }
 
 static void set_audio_frequency(uint32_t frequency) {

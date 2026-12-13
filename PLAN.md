@@ -1148,10 +1148,17 @@ The game runs end to end. A build boots the publisher stills, the title, the New
 Game opening, the map, missions and battles, the tutorial, the shop, the
 Organize Screen, the credits, the ending and the attract loop.
 
+- **Audio output stage (session 231).** The native device pulls from
+  `app/src/audio_output.cpp`: 80 ms queued, up to 8 % slower playback when the
+  queue runs low, and fades instead of silence when it runs dry. Under CPU load the
+  device output had 105 clicks with SDL's queue and 0 with the stage. The
+  developer's listening check is the next play test (`OGRE_AUDIO_SMOOTH=0` for the
+  comparison). See `docs/HANDOFF-2026-12-12-session231.md`.
+
 - **Stereo channel order (session 230).** Both builds swap each AI sample pair
   before playback: the first host `int16` of each pair is the right sample.
-  `OGRE_AUDIO_SWAP=0` restores the old order. Awaiting the developer's listening
-  check. See `docs/HANDOFF-2026-12-12-session230.md`.
+  `OGRE_AUDIO_SWAP=0` restores the old order. The developer confirmed the order by
+  ear in session 231. See `docs/HANDOFF-2026-12-12-session230.md`.
 
 - **Item Randomizer save-load SIGBUS fixed and open-work backlog documented (session 220).**
   `context_from_regenerated_list` (`tools/N64ModernRuntime/librecomp/src/mods.cpp`)
