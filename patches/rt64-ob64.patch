@@ -445,10 +445,20 @@ index 6c83fe0..18ac07c 100644
          void updateMultisampling();
          void end();
 diff --git a/src/hle/rt64_framebuffer.cpp b/src/hle/rt64_framebuffer.cpp
-index 873883d..a6e32b8 100644
+index 873883d..113446f 100644
 --- a/src/hle/rt64_framebuffer.cpp
 +++ b/src/hle/rt64_framebuffer.cpp
-@@ -41,6 +41,7 @@ namespace RT64 {
+@@ -5,7 +5,9 @@
+ #include "rt64_framebuffer.h"
+ 
+ #include <algorithm>
++#include <atomic>
+ #include <cassert>
++#include <cstdio>
+ #include <memory.h>
+ #include <stdlib.h>
+ 
+@@ -41,6 +43,7 @@ namespace RT64 {
          lastWriteType = Type::None;
          lastWriteFmt = 0;
          lastWriteTimestamp = 0;
@@ -456,7 +466,67 @@ index 873883d..a6e32b8 100644
          widthChanged = false;
          sizChanged = false;
          rdramChanged = false;
-@@ -174,6 +175,47 @@ namespace RT64 {
+@@ -71,7 +74,7 @@ namespace RT64 {
+         return (lastWriteType != Type::None) && (lastWriteType != newType);
+     }
+ 
+-    uint32_t Framebuffer::copyRAMToNativeAndChanges(RenderWorker *worker, FramebufferChange &fbChange, const uint8_t *src, uint32_t rowStart, uint32_t rowCount, uint8_t fmt, bool invalidateTargets, const ShaderLibrary *shaderLibrary) {
++    uint32_t Framebuffer::copyRAMToNativeAndChanges(RenderWorker *worker, FramebufferChange &fbChange, const uint8_t *src, uint32_t rowStart, uint32_t rowCount, uint8_t fmt, bool invalidateTargets, const ShaderLibrary *shaderLibrary, uint32_t srcSize) {
+         assert(worker != nullptr);
+         assert(src != nullptr);
+ 
+@@ -81,9 +84,25 @@ namespace RT64 {
+             nativeSwappedRAM.resize(nativeSize);
+         }
+ 
++        // OB64: never read past the source. A short source is a broken invariant between the code that stored the
++        // bytes and the code that sized this read, so it is logged; the missing tail reads as zero.
++        uint32_t bytesToSwap = nativeSize;
++        if (srcSize < nativeSize) {
++            static std::atomic<uint32_t> shortReads = 0;
++            const uint32_t shortCount = ++shortReads;
++            if ((shortCount & (shortCount - 1)) == 0) {
++                fprintf(stderr, "[RT64] framebuffer 0x%06X read %u row(s) from %u (%ux%u siz %u): %u bytes needed, %u available (short read %u)\n",
++                    addressStart, rowCount, rowStart, width, height, siz, nativeSize, srcSize, shortCount);
++                fflush(stderr);
++            }
++
++            bytesToSwap = srcSize & ~3U;
++            memset(nativeSwappedRAM.data() + bytesToSwap, 0, nativeSize - bytesToSwap);
++        }
++
+         const uint32_t *srcWords = reinterpret_cast<const uint32_t *>(src);
+         uint32_t *dstWords = reinterpret_cast<uint32_t *>(nativeSwappedRAM.data());
+-        uint32_t wordsToSwap = nativeSize / sizeof(uint32_t);
++        uint32_t wordsToSwap = bytesToSwap / sizeof(uint32_t);
+         while (wordsToSwap > 0) {
+             *dstWords = _byteswap_ulong(*srcWords);
+             wordsToSwap--;
+@@ -95,12 +114,12 @@ namespace RT64 {
+         return differentPixels;
+     }
+ 
+-    FramebufferChange *Framebuffer::readChangeFromBytes(RenderWorker *worker, FramebufferChangePool &fbChangePool, Type type, uint8_t fmt, const uint8_t *src, uint32_t rowStart, uint32_t rowCount, const ShaderLibrary *shaderLibrary) {
++    FramebufferChange *Framebuffer::readChangeFromBytes(RenderWorker *worker, FramebufferChangePool &fbChangePool, Type type, uint8_t fmt, const uint8_t *src, uint32_t rowStart, uint32_t rowCount, const ShaderLibrary *shaderLibrary, uint32_t srcSize) {
+         assert(worker != nullptr);
+         assert(src != nullptr);
+         
+         FramebufferChange &changeUsed = fbChangePool.use(worker, (type == Type::Depth) ? FramebufferChange::Type::Depth : FramebufferChange::Type::Color, width, rowCount, shaderLibrary->usesHDR);
+-        uint32_t readPixels = copyRAMToNativeAndChanges(worker, changeUsed, src, rowStart, rowCount, fmt, true, shaderLibrary);
++        uint32_t readPixels = copyRAMToNativeAndChanges(worker, changeUsed, src, rowStart, rowCount, fmt, true, shaderLibrary, srcSize);
+         if (readPixels > 0) {
+             return &changeUsed;
+         }
+@@ -118,7 +137,7 @@ namespace RT64 {
+         const FramebufferStorage::Handle *storageHandle = fbStorage.get(maxFbPairIndex, addressStart + rowBytes * rowStart);
+         if (storageHandle != nullptr) {
+             const uint8_t *RDRAM = fbStorage.getRDRAM(*storageHandle);
+-            return readChangeFromBytes(worker, fbChangePool, type, fmt, RDRAM, rowStart, rowCount, shaderLibrary);
++            return readChangeFromBytes(worker, fbChangePool, type, fmt, RDRAM, rowStart, rowCount, shaderLibrary, storageHandle->size);
+         }
+         else {
+             return nullptr;
+@@ -174,6 +193,47 @@ namespace RT64 {
  #   endif
      }
  
@@ -505,7 +575,7 @@ index 873883d..a6e32b8 100644
          widthChanged = false;
          sizChanged = false;
 diff --git a/src/hle/rt64_framebuffer.h b/src/hle/rt64_framebuffer.h
-index 6e8c9b8..8aa622f 100644
+index 6e8c9b8..32b0295 100644
 --- a/src/hle/rt64_framebuffer.h
 +++ b/src/hle/rt64_framebuffer.h
 @@ -4,6 +4,7 @@
@@ -550,7 +620,17 @@ index 6e8c9b8..8aa622f 100644
          uint32_t modifiedBytes;
          uint32_t RAMBytes;
          uint64_t RAMHash;
-@@ -74,6 +95,9 @@ namespace RT64 {
+@@ -67,13 +88,17 @@ namespace RT64 {
+         bool overlaps(uint32_t start, uint32_t end) const;
+         void discardLastWrite();
+         bool isLastWriteDifferent(Framebuffer::Type newType) const;
+-        uint32_t copyRAMToNativeAndChanges(RenderWorker *worker, FramebufferChange &fbChange, const uint8_t *src, uint32_t rowStart, uint32_t rowCount, uint8_t fmt, bool invalidateTargets, const ShaderLibrary *shaderLibrary);
+-        FramebufferChange *readChangeFromBytes(RenderWorker *worker, FramebufferChangePool &fbChangePool, Type type, uint8_t fmt, const uint8_t *src, uint32_t rowStart, uint32_t rowCount, const ShaderLibrary *shaderLibrary);
++        // OB64: srcSize is the number of readable bytes at src (UINT32_MAX: not known; the caller guarantees the size).
++        uint32_t copyRAMToNativeAndChanges(RenderWorker *worker, FramebufferChange &fbChange, const uint8_t *src, uint32_t rowStart, uint32_t rowCount, uint8_t fmt, bool invalidateTargets, const ShaderLibrary *shaderLibrary, uint32_t srcSize = UINT32_MAX);
++        FramebufferChange *readChangeFromBytes(RenderWorker *worker, FramebufferChangePool &fbChangePool, Type type, uint8_t fmt, const uint8_t *src, uint32_t rowStart, uint32_t rowCount, const ShaderLibrary *shaderLibrary, uint32_t srcSize = UINT32_MAX);
+         FramebufferChange *readChangeFromStorage(RenderWorker *worker, const FramebufferStorage &fbStorage, FramebufferChangePool &fbChangePool, Type type, uint8_t fmt,
+             uint32_t maxFbPairIndex, uint32_t rowStart, uint32_t rowCount, const ShaderLibrary *shaderLibrary);
  
          void copyRenderTargetToNative(RenderWorker *worker, RenderTarget *target, uint32_t dstRowWidth, uint32_t dstRowStart, uint32_t dstRowEnd, uint8_t fmt, uint32_t ditherRandomSeed, const ShaderLibrary *shaderLibrary);
          void copyNativeToRAM(uint8_t *dst, uint32_t dstRowWidth, uint32_t dstRowStart, uint32_t dstRowEnd);
@@ -661,16 +741,18 @@ index d7caa12..97d80bc 100644
                      result.tileWidth = tileWidth;
                      result.lineWidth = tileLineWidth;
 diff --git a/src/hle/rt64_present_queue.cpp b/src/hle/rt64_present_queue.cpp
-index 7de5b69..30d9c84 100644
+index 7de5b69..1af07ac 100644
 --- a/src/hle/rt64_present_queue.cpp
 +++ b/src/hle/rt64_present_queue.cpp
-@@ -4,12 +4,65 @@
+@@ -4,12 +4,71 @@
  
  #include "rt64_present_queue.h"
  
 +#include <chrono>
 +#include <cstdio>
 +#include <cstdlib>
++#include <cstring>
++#include <vector>
 +
  #include "common/rt64_thread.h"
  #include "rhi/rt64_render_hooks.h"
@@ -714,6 +796,10 @@ index 7de5b69..30d9c84 100644
 +        uint32_t targetWidth = 0;
 +        uint32_t targetHeight = 0;
 +        RenderFormat targetFormat = RenderFormat::UNKNOWN;
++        uint32_t targetTexelBytes = 0;
++        uint32_t targetRowPitch = 0;
++        bool targetCopied = false; // a target copy was recorded this present
++        uint32_t presentRowPitch = 0;
 +        uint32_t count = 0;
 +        uint32_t after = 0;
 +        uint32_t every = 0;
@@ -730,7 +816,7 @@ index 7de5b69..30d9c84 100644
      // PresentQueue
  
      PresentQueue::PresentQueue() {
-@@ -93,6 +146,45 @@ namespace RT64 {
+@@ -93,6 +152,46 @@ namespace RT64 {
      }
  
      void PresentQueue::threadPresent(const Present &present, bool &swapChainValid) {
@@ -751,6 +837,7 @@ index 7de5b69..30d9c84 100644
 +                }
 +            }
 +            ogreCapture.count++;
++            ogreCapture.targetCopied = false;
 +            bool due = false;
 +            if (ogreCapture.everyMs != 0) {
 +                const auto now = std::chrono::steady_clock::now();
@@ -776,7 +863,7 @@ index 7de5b69..30d9c84 100644
          FramebufferManager &fbManager = ext.sharedResources->framebufferManager;
          RenderTargetManager &targetManager = ext.sharedResources->renderTargetManager;
          const bool usingMSAA = (targetManager.multisampling.sampleCount > 1);
-@@ -146,6 +238,14 @@ namespace RT64 {
+@@ -146,6 +245,14 @@ namespace RT64 {
                  viFb = fbManager.find(present.screenVI.fbAddress());
              }
  
@@ -791,7 +878,7 @@ index 7de5b69..30d9c84 100644
              Framebuffer *presentFb = viFb;
              
              // Show the framebuffer the debugger has requested instead.
-@@ -221,6 +321,46 @@ namespace RT64 {
+@@ -221,6 +328,46 @@ namespace RT64 {
              else {
                  uint32_t fbAddress = present.screenVI.fbAddress();
  
@@ -838,7 +925,16 @@ index 7de5b69..30d9c84 100644
                  // Use a scratch framebuffer to upload the RAM to the render target.
                  scratchFb.addressStart = fbAddress;
                  scratchFb.width = fbSize.x;
-@@ -254,6 +394,7 @@ namespace RT64 {
+@@ -242,7 +389,7 @@ namespace RT64 {
+                     RenderWorkerExecution workerExecution(ext.presentGraphicsWorker);
+                     colorTarget->clearColorTarget(ext.presentGraphicsWorker);
+                     FramebufferChange *colorFbChange = scratchFb.readChangeFromBytes(ext.presentGraphicsWorker, scratchFbChangePool, Framebuffer::Type::Color,
+-                        G_IM_FMT_RGBA, present.storage.data(), 0, scratchFb.height, ext.shaderLibrary);
++                        G_IM_FMT_RGBA, present.storage.data(), 0, scratchFb.height, ext.shaderLibrary, uint32_t(present.storage.size()));
+ 
+                     if (colorFbChange != nullptr) {
+                         colorTarget->copyFromChanges(ext.presentGraphicsWorker, *colorFbChange, scratchFb.width, scratchFb.height, 0, ext.shaderLibrary);
+@@ -254,6 +401,7 @@ namespace RT64 {
                  if (!present.paused && (viHistory.top().vi != present.screenVI)) {
                      viHistory.pushVI(present.screenVI, fbSize.x);
                  }
@@ -846,7 +942,7 @@ index 7de5b69..30d9c84 100644
              }
          }
  
-@@ -266,6 +407,36 @@ namespace RT64 {
+@@ -266,6 +414,36 @@ namespace RT64 {
                  swapChainFramebuffers[i] = ext.device->createFramebuffer(RenderFramebufferDesc(&swapChainTexture, 1));
              }
          }
@@ -883,7 +979,7 @@ index 7de5b69..30d9c84 100644
          
          for (int32_t i = 0; i < framesToPresent; i++) {
              uint32_t frameCountersNextPresented = 0;
-@@ -342,11 +513,97 @@ namespace RT64 {
+@@ -342,11 +520,111 @@ namespace RT64 {
                  }
                  
                  commandList->setFramebuffer(swapChainFramebuffer);
@@ -947,20 +1043,34 @@ index 7de5b69..30d9c84 100644
 +                    // OGRE diagnostic: dump the render target the VI renderer
 +                    // just sampled (raw bytes + format). Answers "is the
 +                    // framebuffer the RDP drew into actually non-black".
-+                    if ((ogreCapture.targetPath != nullptr) && ogreCapture.thisFrame) {
++                    // The copy footprint uses the target's own format: D3D12 removes the device when the
++                    // footprint's texel size differs from the texture's (an R16G16B16A16 target copied through
++                    // an R8G8B8A8 footprint did), and the row pitch must be a multiple of 256 bytes.
++                    const uint32_t targetTexelBytes = RenderFormatSize(renderParams.textureFormat);
++                    if ((ogreCapture.targetPath != nullptr) && ogreCapture.thisFrame && ((targetTexelBytes == 4) || (targetTexelBytes == 8))) {
 +                        const uint32_t tw = renderParams.textureWidth;
 +                        const uint32_t th = renderParams.textureHeight;
-+                        ogreCapture.targetFormat = renderParams.textureFormat;
-+                        if ((ogreCapture.targetBuffer == nullptr) || (ogreCapture.targetWidth != tw) || (ogreCapture.targetHeight != th)) {
++                        const uint32_t rowPitch = ((tw * targetTexelBytes) + 255) & ~255U;
++                        if ((ogreCapture.targetBuffer == nullptr) || (ogreCapture.targetWidth != tw) || (ogreCapture.targetHeight != th) || (ogreCapture.targetFormat != renderParams.textureFormat)) {
 +                            ogreCapture.targetWidth = tw;
 +                            ogreCapture.targetHeight = th;
-+                            // 8 bytes/texel is enough for any RT64 color target format (RGBA8/RGBA16F).
-+                            ogreCapture.targetBuffer = ext.device->createBuffer(RenderBufferDesc::ReadbackBuffer(uint64_t(tw) * th * 8));
++                            ogreCapture.targetFormat = renderParams.textureFormat;
++                            ogreCapture.targetTexelBytes = targetTexelBytes;
++                            ogreCapture.targetRowPitch = rowPitch;
++                            ogreCapture.targetBuffer = ext.device->createBuffer(RenderBufferDesc::ReadbackBuffer(uint64_t(rowPitch) * th));
 +                        }
-+                        commandList->barriers(RenderBarrierStage::NONE, RenderTextureBarrier(renderParams.texture, RenderTextureLayout::COPY_SOURCE));
++                        commandList->barriers(RenderBarrierStage::COPY, RenderTextureBarrier(renderParams.texture, RenderTextureLayout::COPY_SOURCE));
 +                        commandList->copyTextureRegion(
-+                            RenderTextureCopyLocation::PlacedFootprint(ogreCapture.targetBuffer.get(), RenderFormat::R8G8B8A8_UNORM, tw, th, 1, tw),
++                            RenderTextureCopyLocation::PlacedFootprint(ogreCapture.targetBuffer.get(), renderParams.textureFormat, tw, th, 1, rowPitch / targetTexelBytes),
 +                            RenderTextureCopyLocation::Subresource(renderParams.texture));
++                        // The target is shared with the workload thread's renderer; leave it readable by shaders again.
++                        commandList->barriers(RenderBarrierStage::GRAPHICS, RenderTextureBarrier(renderParams.texture, RenderTextureLayout::SHADER_READ));
++                        ogreCapture.targetCopied = true;
++                    }
++                    else if ((ogreCapture.targetPath != nullptr) && ogreCapture.thisFrame) {
++                        fprintf(stderr, "[capture] OGRE_CAPTURE_TARGET: format %d has %u bytes per texel; only 4 and 8 are written\n",
++                            (int)renderParams.textureFormat, targetTexelBytes);
++                        fflush(stderr);
 +                    }
 +                }
 +
@@ -983,7 +1093,7 @@ index 7de5b69..30d9c84 100644
                  }
  
                  RenderHookDraw *drawHook = GetRenderHookDraw();
-@@ -354,6 +611,28 @@ namespace RT64 {
+@@ -354,6 +632,32 @@ namespace RT64 {
                      drawHook(commandList, swapChainFramebuffer);
                  }
  
@@ -997,14 +1107,18 @@ index 7de5b69..30d9c84 100644
 +                    const uint32_t width = ext.swapChain->getWidth();
 +                    const uint32_t height = ext.swapChain->getHeight();
 +                    if (ogreCapture.presentPath != nullptr) {
++                        // D3D12 needs a row pitch that is a multiple of 256 bytes; a window width that is not a multiple
++                        // of 64 pixels gets padded rows.
++                        const uint32_t presentRowPitch = ((width * 4) + 255) & ~255U;
 +                        if ((ogreCapture.presentBuffer == nullptr) || (ogreCapture.presentWidth != width) || (ogreCapture.presentHeight != height)) {
 +                            ogreCapture.presentWidth = width;
 +                            ogreCapture.presentHeight = height;
-+                            ogreCapture.presentBuffer = ext.device->createBuffer(RenderBufferDesc::ReadbackBuffer(uint64_t(width) * height * 4));
++                            ogreCapture.presentRowPitch = presentRowPitch;
++                            ogreCapture.presentBuffer = ext.device->createBuffer(RenderBufferDesc::ReadbackBuffer(uint64_t(presentRowPitch) * height));
 +                        }
 +                        commandList->barriers(RenderBarrierStage::NONE, RenderTextureBarrier(swapChainTexture, RenderTextureLayout::COPY_SOURCE));
 +                        commandList->copyTextureRegion(
-+                            RenderTextureCopyLocation::PlacedFootprint(ogreCapture.presentBuffer.get(), RenderFormat::B8G8R8A8_UNORM, width, height, 1, width),
++                            RenderTextureCopyLocation::PlacedFootprint(ogreCapture.presentBuffer.get(), RenderFormat::B8G8R8A8_UNORM, width, height, 1, presentRowPitch / 4),
 +                            RenderTextureCopyLocation::Subresource(swapChainTexture));
 +                    }
 +                }
@@ -1012,13 +1126,13 @@ index 7de5b69..30d9c84 100644
                  {
                      const std::scoped_lock lock(inspectorMutex);
                      if (inspector != nullptr) {
-@@ -367,6 +646,51 @@ namespace RT64 {
+@@ -367,6 +671,65 @@ namespace RT64 {
                      RenderCommandSemaphore *signalSemaphore = drawSemaphores[swapChainIndex].get();
                      ext.presentGraphicsWorker->commandQueue->executeCommandLists(&commandList, 1, &waitSemaphore, 1, &signalSemaphore, 1, ext.presentGraphicsWorker->commandFence.get());
                      ext.presentGraphicsWorker->wait();
 +
 +                    if (ogreCapture.thisFrame && (ogreCapture.presentBuffer != nullptr)) {
-+                        const RenderRange readRange(0, uint64_t(ogreCapture.presentWidth) * ogreCapture.presentHeight * 4);
++                        const RenderRange readRange(0, uint64_t(ogreCapture.presentRowPitch) * ogreCapture.presentHeight);
 +                        const uint8_t *pixels = reinterpret_cast<const uint8_t *>(ogreCapture.presentBuffer->map(0, &readRange));
 +                        if (pixels != nullptr) {
 +                            // Numbered so a run can capture a sequence without
@@ -1028,7 +1142,7 @@ index 7de5b69..30d9c84 100644
 +                            if (FILE *f = fopen(finalPath, "wb")) {
 +                                fprintf(f, "P6\n%u %u\n255\n", ogreCapture.presentWidth, ogreCapture.presentHeight);
 +                                for (uint32_t y = 0; y < ogreCapture.presentHeight; y++) {
-+                                    const uint8_t *row = pixels + size_t(y) * ogreCapture.presentWidth * 4;
++                                    const uint8_t *row = pixels + size_t(y) * ogreCapture.presentRowPitch;
 +                                    for (uint32_t x = 0; x < ogreCapture.presentWidth; x++) {
 +                                        // Swap chain format is B8G8R8A8_UNORM.
 +                                        const uint8_t rgb[3] = { row[x * 4 + 2], row[x * 4 + 1], row[x * 4 + 0] };
@@ -1044,16 +1158,30 @@ index 7de5b69..30d9c84 100644
 +                    }
 +
 +                    // OGRE diagnostic: dump the render target the VI sampled.
-+                    if ((ogreCapture.targetPath != nullptr) && ogreCapture.thisFrame && (ogreCapture.targetBuffer != nullptr)) {
++                    // Only a present that recorded a copy writes a file; otherwise the buffer still holds an older frame.
++                    if ((ogreCapture.targetPath != nullptr) && ogreCapture.thisFrame && ogreCapture.targetCopied && (ogreCapture.targetBuffer != nullptr)) {
 +                        const uint32_t tw = ogreCapture.targetWidth;
 +                        const uint32_t th = ogreCapture.targetHeight;
-+                        const RenderRange readRange(0, uint64_t(tw) * th * 8);
++                        const uint32_t texelBytes = ogreCapture.targetTexelBytes;
++                        const uint32_t rowPitch = ogreCapture.targetRowPitch;
++                        const RenderRange readRange(0, uint64_t(rowPitch) * th);
 +                        const uint8_t *pixels = reinterpret_cast<const uint8_t *>(ogreCapture.targetBuffer->map(0, &readRange));
 +                        if (pixels != nullptr) {
 +                            char finalPath[1024];
 +                            snprintf(finalPath, sizeof(finalPath), "%s.%u.bin", ogreCapture.targetPath, ogreCapture.count);
 +                            if (FILE *f = fopen(finalPath, "wb")) {
-+                                fwrite(pixels, 1, size_t(tw) * th * 8, f);
++                                // The file keeps tools/rt64_target.py's layout: tightly packed rows of 8-byte texels.
++                                // A 4-byte texel (R8G8B8A8) is written as its 4 bytes and 4 zero bytes.
++                                std::vector<uint8_t> row(size_t(tw) * 8, 0);
++                                for (uint32_t y = 0; y < th; y++) {
++                                    const uint8_t *src = pixels + size_t(y) * rowPitch;
++                                    for (uint32_t x = 0; x < tw; x++) {
++                                        memcpy(&row[size_t(x) * 8], src + size_t(x) * texelBytes, texelBytes);
++                                    }
++
++                                    fwrite(row.data(), 1, row.size(), f);
++                                }
++
 +                                fclose(f);
 +                                fprintf(stderr, "[capture] wrote %s (%ux%u format=%d)\n", finalPath, tw, th, (int)ogreCapture.targetFormat);
 +                                fflush(stderr);
@@ -1065,7 +1193,7 @@ index 7de5b69..30d9c84 100644
              }
  
 diff --git a/src/hle/rt64_rdp.cpp b/src/hle/rt64_rdp.cpp
-index a10c11a..5451782 100644
+index a10c11a..ab45d26 100644
 --- a/src/hle/rt64_rdp.cpp
 +++ b/src/hle/rt64_rdp.cpp
 @@ -5,9 +5,14 @@
@@ -1274,7 +1402,27 @@ index a10c11a..5451782 100644
  #   ifdef LOG_TEXTURE_IMAGE_METHODS
          RT64_LOG_PRINTF("RDP::setTextureImage(fmt %u, siz %u, width %u, address 0x%08X)", fmt, siz, width, address);
  #   endif
-@@ -471,6 +630,43 @@ namespace RT64 {
+@@ -446,10 +605,17 @@ namespace RT64 {
+         };
+ 
+         // As an optimization for large texture loads that end up wrapping around in TMEM, we skip rows that have no effect in the final result.
+-        if ((tmemStride > 0) && ((wordsPerRow * tmemAdvance) <= tmemStride)) {
++        // OB64: the skip is exact only when every skipped row is overwritten by a later one: rows that fill their stride, or a
++        // power-of-two stride of at most half the TMEM region (an even wrap period, so the kept rows have both odd-row word
++        // parities; an RGBA32 word is 4 bytes and the parity picks which half it lands in). With a 24-byte stride and
++        // 16-byte rows, bytes 0-7 are written only by a skipped row.
++        // The row address is the start plus the skipped strides (angrylion get_tmem_idx: tbase = tmem + line * t); it was
++        // added to itself, which moved every kept row and left the first word's byte address unmasked (past the 4 KiB TMEM).
++        const uint32_t rowBytesWritten = wordsPerRow * tmemAdvance;
++        if ((tmemStride > 0) && (rowBytesWritten <= tmemStride) && ((rowBytesWritten == tmemStride) || (((tmemStride & (tmemStride - 1)) == 0) && ((tmemStride * 2) <= (tmemMask + 1))))) {
+             int32_t rowsToSkip = rowCount - (tmemMask + tmemStride) / tmemStride;
+             if (rowsToSkip > 0) {
+-                tmemAddressRow += (tmemAddressRow + tmemStride * rowsToSkip) & tmemMask;
++                tmemAddressRow = (tmemAddressRow + tmemStride * rowsToSkip) & tmemMask;
+                 textureAddressRow += textureStride * rowsToSkip;
+                 tmemXorMask = (rowsToSkip & 0x1) << 2;
+                 rowCount -= rowsToSkip;
+@@ -471,6 +637,43 @@ namespace RT64 {
          }
      }
  
@@ -1318,7 +1466,7 @@ index a10c11a..5451782 100644
      void RDP::loadTileOperation(const LoadTile &loadTile, const LoadTexture &loadTexture, bool deferred) {
          const uint32_t bytesOffset = (loadTile.uls >> 2) << loadTexture.siz >> 1;
          const uint32_t bytesPerRow = loadTexture.width << loadTexture.siz >> 1;
-@@ -501,7 +697,10 @@ namespace RT64 {
+@@ -501,7 +704,10 @@ namespace RT64 {
              // Load into TMEM.
              uint8_t *TMEM8 = reinterpret_cast<uint8_t *>(TMEM);
              const uint8_t *RDRAM = state->RDRAM;
@@ -1330,7 +1478,7 @@ index a10c11a..5451782 100644
                  loadToTMEMCommon<true>(TMEM8, RDRAM, textureStart, bytesPerRow, tmemStart, tmemStride, wordsPerRow, rowCount);
              }
              else {
-@@ -1007,6 +1206,17 @@ namespace RT64 {
+@@ -1007,6 +1213,17 @@ namespace RT64 {
          convertK[3] = k3;
          convertK[4] = k4;
          convertK[5] = k5;
@@ -1348,7 +1496,7 @@ index a10c11a..5451782 100644
          state->updateDrawStatusAttribute(DrawAttribute::Convert);
      }
  
-@@ -1035,6 +1245,14 @@ namespace RT64 {
+@@ -1035,6 +1252,14 @@ namespace RT64 {
          RT64_LOG_PRINTF("RDP::fillRect(ulx %d, uly %d, lrx %d, lry %d)", ulx, uly, lrx, lry);
  #   endif
  
@@ -1363,7 +1511,7 @@ index a10c11a..5451782 100644
          // Filter out incorrect rectangles.
          if ((lrx < ulx) || (lry < uly)) {
              return;
-@@ -1046,6 +1264,44 @@ namespace RT64 {
+@@ -1046,6 +1271,44 @@ namespace RT64 {
              lry |= 3;
          }
  
@@ -1408,7 +1556,7 @@ index a10c11a..5451782 100644
          drawRect(ulx, uly, lrx, lry, 0, 0, 0, 0, false, extAlignment);
      }
  
-@@ -1197,6 +1453,52 @@ namespace RT64 {
+@@ -1197,6 +1460,52 @@ namespace RT64 {
              return;
          }
  
@@ -1461,7 +1609,7 @@ index a10c11a..5451782 100644
          // Check if framebuffer pair must be changed.
          checkFramebufferPair();
  
-@@ -1222,6 +1524,17 @@ namespace RT64 {
+@@ -1222,6 +1531,17 @@ namespace RT64 {
                  }
              }
          }
@@ -1637,7 +1785,7 @@ index 61bb3b1..3402883 100644
  
          struct {
 diff --git a/src/hle/rt64_state.cpp b/src/hle/rt64_state.cpp
-index 2970e71..1779352 100644
+index 2970e71..e3aa394 100644
 --- a/src/hle/rt64_state.cpp
 +++ b/src/hle/rt64_state.cpp
 @@ -5,7 +5,9 @@
@@ -1650,16 +1798,44 @@ index 2970e71..1779352 100644
  
  #include "im3d/im3d.h"
  #include "im3d/im3d_math.h"
-@@ -546,7 +548,7 @@ namespace RT64 {
+@@ -28,6 +30,27 @@
+ #define MI_INTR_SP          0x00000001
+ 
+ namespace RT64 {
++    // OB64: framebufferHeightForDisplay's VI height, latched once per workload. The State thread sizes a framebuffer
++    // while it processes the display list and stores that many rows in workload.fbStorage; the workload thread sizes
++    // the same framebuffer again and reads that many rows back (Framebuffer::readChangeFromStorage). Both must use one
++    // value. workload.viFbSize is written only at the end of fullSync, so the State read the value the ring slot held
++    // four workloads earlier (zero on a fresh slot) while the workload thread read the current one, and the workload
++    // thread then read past the stored rows: a boot crash in Framebuffer::copyRAMToNativeAndChanges.
++    // A blanked VI keeps the last visible height, as workload.viFbSize did (it was written only while visible).
++    static uint32_t ogreLatchedViHeight(Workload &workload, const VIHistory &viHistory, uint32_t &lastVisibleViHeight) {
++        if (!workload.ogreViHeightLatched) {
++            const VI &vi = viHistory.top().vi;
++            if (vi.visible()) {
++                lastVisibleViHeight = vi.fbSize()[1];
++            }
++
++            workload.ogreViHeight = lastVisibleViHeight;
++            workload.ogreViHeightLatched = true;
++        }
++
++        return workload.ogreViHeight;
++    }
++
+     const float ShiftScaleMap[] = {
+         1.0f,
+         1.0f / 2.0f,
+@@ -546,7 +569,7 @@ namespace RT64 {
          if (!fbPair.drawColorRect.isEmpty()) {
              auto &colorImg = fbPair.colorImage;
              auto &depthImg = fbPair.depthImage;
 -            uint32_t colorHeight = fbPair.drawColorRect.bottom(true);
-+            uint32_t colorHeight = framebufferHeightForDisplay(fbPair.drawColorRect.bottom(true), workload.viFbSize[1]);
++            uint32_t colorHeight = framebufferHeightForDisplay(fbPair.drawColorRect.bottom(true), ogreLatchedViHeight(workload, viHistory, ogreLastVisibleViHeight));
              uint32_t colorWriteWidth = (colorHeight > 1) ? colorImg.width : std::min(fbPair.drawColorRect.right(true), int32_t(colorImg.width));
              uint32_t depthWriteWidth = 0;
              RT64::Framebuffer *colorFb = &framebufferManager.get(colorImg.address, colorImg.siz, colorImg.width, colorHeight);
-@@ -587,6 +589,7 @@ namespace RT64 {
+@@ -587,6 +610,7 @@ namespace RT64 {
              colorFb->modifiedBytes = std::max(int32_t(colorFb->modifiedBytes - colorFbBytes), 0);
              colorFb->lastWriteFmt = colorImg.fmt;
              colorFb->lastWriteTimestamp = writeTimestamp;
@@ -1667,7 +1843,7 @@ index 2970e71..1779352 100644
              framebufferManager.changeRAM(colorFb, colorFb->addressStart, colorFb->addressStart + colorFbBytes);
  
              bool depthWrite = fbPair.depthWrite && (depthFb != nullptr);
-@@ -596,6 +599,7 @@ namespace RT64 {
+@@ -596,6 +620,7 @@ namespace RT64 {
                  depthFb->modifiedBytes = std::max(int32_t(depthFb->modifiedBytes - depthFbBytes), 0);
                  depthFb->lastWriteFmt = G_IM_FMT_DEPTH;
                  depthFb->lastWriteTimestamp = writeTimestamp;
@@ -1675,7 +1851,7 @@ index 2970e71..1779352 100644
                  framebufferManager.changeRAM(depthFb, depthFb->addressStart, depthFb->addressStart + depthFbBytes);
              }
  
-@@ -616,6 +620,118 @@ namespace RT64 {
+@@ -616,6 +641,118 @@ namespace RT64 {
          workload.fbPairSubmitted++;
      }
      
@@ -1794,7 +1970,7 @@ index 2970e71..1779352 100644
      void State::checkRDRAM() {
          if (!rdramCheckPending) {
              return;
-@@ -753,6 +869,36 @@ namespace RT64 {
+@@ -753,6 +890,36 @@ namespace RT64 {
                      callTile.tmemHashOrID = newTileId;
                  }
              }
@@ -1831,16 +2007,16 @@ index 2970e71..1779352 100644
          };
  
          for (uint32_t p = 0; p < fbPair.projectionCount; p++) {
-@@ -1177,7 +1323,7 @@ namespace RT64 {
+@@ -1177,7 +1344,7 @@ namespace RT64 {
                  if (!fbPair.drawColorRect.isEmpty()) {
                      const auto &colorImg = fbPair.colorImage;
                      const auto &depthImg = fbPair.depthImage;
 -                    colorHeight = fbPair.drawColorRect.bottom(true);
-+                    colorHeight = framebufferHeightForDisplay(fbPair.drawColorRect.bottom(true), workload.viFbSize[1]);
++                    colorHeight = framebufferHeightForDisplay(fbPair.drawColorRect.bottom(true), ogreLatchedViHeight(workload, viHistory, ogreLastVisibleViHeight));
                      colorWriteWidth = (colorHeight > 1) ? colorImg.width : std::min(fbPair.drawColorRect.right(true), int32_t(colorImg.width));
                      depthWriteWidth = 0;
                      colorFb = &framebufferManager.get(colorImg.address, colorImg.siz, colorImg.width, colorHeight);
-@@ -1200,6 +1346,37 @@ namespace RT64 {
+@@ -1200,6 +1367,37 @@ namespace RT64 {
                          depthRowEnd = fbPair.drawDepthRect.bottom(true);
                      }
  
@@ -1878,7 +2054,7 @@ index 2970e71..1779352 100644
                      return true;
                  }
                  else {
-@@ -1299,7 +1476,7 @@ namespace RT64 {
+@@ -1299,7 +1497,7 @@ namespace RT64 {
                          drawParams.rtEnabled = false;
                          drawParams.submissionFrame = workload.submissionFrame;
                          drawParams.deltaTimeMs = 0.0f;
@@ -1887,7 +2063,7 @@ index 2970e71..1779352 100644
                          drawParams.postBlendNoise = ext.emulatorConfig->dither.postBlendNoise;
                          drawParams.postBlendNoiseNegative = ext.emulatorConfig->dither.postBlendNoiseNegative;
                          drawParams.maxGameCall = UINT_MAX;
-@@ -1476,6 +1653,21 @@ namespace RT64 {
+@@ -1476,6 +1674,21 @@ namespace RT64 {
                  pairCursor = framebufferPairCursor;
                  while (pairCursor < maxFramebufferPair) {
                      if (getFramebufferPairs(pairCursor)) {
@@ -1909,7 +2085,7 @@ index 2970e71..1779352 100644
                          colorFb->copyNativeToRAM(&RDRAM[colorFb->addressStart], colorWriteWidth, colorRowStart, std::min(colorRowEnd, colorFb->height));
  
                          if (depthWriteWidth > 0) {
-@@ -1944,9 +2136,42 @@ namespace RT64 {
+@@ -1944,9 +2157,42 @@ namespace RT64 {
                  uint64_t newScreenHash = XXH3_64bits(present.storage.data(), screenFbBytes);
                  screenChangesMade = (newScreenHash != lastScreenHash);
                  lastScreenHash = newScreenHash;
@@ -1953,10 +2129,18 @@ index 2970e71..1779352 100644
          if (fromEarlyPresent || viDifferent || fbChangesMade || screenChangesMade) {
              // Push a new renderer event to the timeline for presenting this VI.
 diff --git a/src/hle/rt64_state.h b/src/hle/rt64_state.h
-index 7a8c13b..c61b685 100644
+index 7a8c13b..9976c95 100644
 --- a/src/hle/rt64_state.h
 +++ b/src/hle/rt64_state.h
-@@ -145,6 +145,19 @@ namespace RT64 {
+@@ -100,6 +100,7 @@ namespace RT64 {
+         uint64_t lastScreenHash;
+         uint32_t lastScreenFactorCounter;
+         VIHistory viHistory;
++        uint32_t ogreLastVisibleViHeight = 0; // OB64: see ogreLatchedViHeight in rt64_state.cpp.
+         PresetDrawCallLibrary drawCallLibrary;
+         PresetLightsLibrary lightsLibrary;
+         PresetMaterialLibrary materialLibrary;
+@@ -145,6 +146,19 @@ namespace RT64 {
          void submitFramebufferPair(FramebufferPair::FlushReason flushReason);
          void checkRDRAM();
          void fullSync();
@@ -1976,8 +2160,36 @@ index 7a8c13b..c61b685 100644
          void fullSyncFramebufferPairTiles(Workload &workload, FramebufferPair &fbPair, uint32_t &loadOpCursor, uint32_t &rdpTileCursor);
          void listProcessBegin();
          void listProcessEnd();
+diff --git a/src/hle/rt64_workload.cpp b/src/hle/rt64_workload.cpp
+index b4c85f5..a663a84 100644
+--- a/src/hle/rt64_workload.cpp
++++ b/src/hle/rt64_workload.cpp
+@@ -19,6 +19,8 @@ namespace RT64 {
+         fbPairSubmitted = 0;
+         gameCallCount = 0;
+         viOriginalRate = 0;
++        ogreViHeight = 0;
++        ogreViHeightLatched = false;
+         workloadId = 0;
+         extended.testZIndexCount = 0;
+         extended.ditherNoiseStrength = 1.0f;
+diff --git a/src/hle/rt64_workload.h b/src/hle/rt64_workload.h
+index 8ea27d5..bbfd581 100644
+--- a/src/hle/rt64_workload.h
++++ b/src/hle/rt64_workload.h
+@@ -226,6 +226,10 @@ namespace RT64 {
+         FramebufferStorage fbStorage;
+         uint32_t viOriginalRate;
+         hlslpp::uint2 viFbSize = {};
++        // OB64: the VI height framebufferHeightForDisplay uses for this workload, latched by the State thread on first use
++        // (State::ogreLatchedViHeight) so the State and the workload thread size each framebuffer the same way.
++        uint32_t ogreViHeight = 0;
++        bool ogreViHeightLatched = false;
+         DebuggerRenderer debuggerRenderer;
+         DebuggerCamera debuggerCamera;
+         std::multimap<uint32_t, uint32_t> transformIdMap;
 diff --git a/src/hle/rt64_workload_queue.cpp b/src/hle/rt64_workload_queue.cpp
-index 5a331aa..88fa5ce 100644
+index 5a331aa..7d17408 100644
 --- a/src/hle/rt64_workload_queue.cpp
 +++ b/src/hle/rt64_workload_queue.cpp
 @@ -15,6 +15,14 @@ namespace RT64 {
@@ -1995,7 +2207,7 @@ index 5a331aa..88fa5ce 100644
      }
  
      WorkloadQueue::~WorkloadQueue() {
-@@ -418,12 +426,21 @@ namespace RT64 {
+@@ -418,12 +426,22 @@ namespace RT64 {
                  const FramebufferPair &fbPair = workload.fbPairs[f];
                  const auto &colorImg = fbPair.colorImage;
                  const auto &depthImg = fbPair.depthImage;
@@ -2014,7 +2226,8 @@ index 5a331aa..88fa5ce 100644
                      depthFb = nullptr;
                      nativeColorWidth = colorImg.width;
 -                    nativeColorHeight = fbPair.drawColorRect.bottom(true);
-+                    nativeColorHeight = framebufferHeightForDisplay(fbPair.drawColorRect.bottom(true), workload.viFbSize[1]);
++                    // OB64: the State's latched value (State::ogreLatchedViHeight), so this matches the rows the State stored.
++                    nativeColorHeight = framebufferHeightForDisplay(fbPair.drawColorRect.bottom(true), workload.ogreViHeight);
  
                      // When the target is much bigger than the reference height, we reduce the resolution scaling (but clamped to 1.0).
                      const uint32_t heightThreshold = (workload.viFbSize[1] > 0) ? ((workload.viFbSize[1] * 3) / 2) : 360;

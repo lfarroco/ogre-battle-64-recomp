@@ -46,6 +46,21 @@ to be reviewed by Antigravity (neon high) and a Fable subagent.
    `OGRE_UBERSHADERS_ONLY=1` (new) reaches both the display renderer and the RDRAM
    write-back renderer (`rt64_state.cpp`).
 
+5. **The intermittent boot crash is fixed** (`docs/rt64-findings.md` §2.8). The
+   faulting instruction (`exe+0x10BA7C0`) was matched by its bytes to the inlined
+   byte-swap loop of `Framebuffer::copyRAMToNativeAndChanges`. Antigravity found the
+   path: `workload.viFbSize` is written at the end of `State::fullSync`, so the State
+   and the workload thread sized framebuffers from different VI heights, and the
+   workload thread read past the rows the State stored. A probe that restored the old
+   heights logged a short read on 10 of 10 boots (240 rows requested, 239 stored);
+   with the latch, 30 boots show 0 short reads and 0 crashes. Reads are now bounded
+   by the stored size and logged.
+6. **`OGRE_CAPTURE_TARGET` works on D3D12** (§2.9): the copy uses the target's
+   format and a 256-byte row pitch. A boot wrote 35 files with no crash.
+7. **The TMEM row skip is fixed** (§2.10): `+=` became `=`, and the skip is limited to
+   strides where it is exact. A research agent checked Antigravity's three
+   texture-load leads against angrylion and parallel-rdp; this was the only real one.
+
 ## Evidence
 
 Logo, every present of scene `0x0A` from present 600 to the title, frames 640-780
@@ -86,15 +101,19 @@ under `debug/out/session227/`.
 ## Probes
 
 `probe233` in `tools/RT64/src/render/rt64_raster_shader.cpp`
-(`OGRE_PROBE233_OLDPAT`, `OGRE_PROBE233_PUSH`) for the pattern and push A/B. Removed;
+(`OGRE_PROBE233_OLDPAT`, `OGRE_PROBE233_PUSH`) for the pattern and push A/B, and in
+`src/hle/rt64_state.cpp` and `src/hle/rt64_workload_queue.cpp`
+(`OGRE_PROBE233_NO_LATCH`) for the boot-crash A/B. Removed;
 `rg probe233 tools/RT64` is empty, and the final binary was rebuilt after.
 
 ## Files changed
 
 - `patches/rt64-ob64.patch`: `CMakeLists.txt`, `src/shaders/RasterPS.hlsl`,
   `src/render/rt64_raster_shader.{h,cpp}`, `src/render/rt64_framebuffer_renderer.cpp`,
-  `src/hle/rt64_workload_queue.cpp`, `src/hle/rt64_state.cpp`.
-- `docs/rt64-findings.md` §2.7, `docs/guides/env-knobs.md`, `docs/DECISIONS.md`,
+  `src/hle/rt64_workload_queue.cpp`, `src/hle/rt64_state.{h,cpp}`,
+  `src/hle/rt64_workload.{h,cpp}`, `src/hle/rt64_framebuffer.{h,cpp}`,
+  `src/hle/rt64_present_queue.cpp`, `src/hle/rt64_rdp.cpp`.
+- `docs/rt64-findings.md` §2.7-2.10, `docs/guides/env-knobs.md`, `docs/DECISIONS.md`,
   `PLAN.md`, this handoff.
 
 ## Open
@@ -106,3 +125,8 @@ under `debug/out/session227/`.
 - Vulkan and Metal keep centre sampling. Raytraced draws are not covered.
 - `plume_d3d12.cpp` ignores the `HRESULT` of `CreateGraphicsPipelineState`
   (upstream); a failed coverage pipeline would not fall back.
+- `FramebufferManager::uploadRAM` reads `fb->height` rows from RDRAM without a bound
+  (upstream). Other short-handle paths into `readChangeFromStorage` are bounded and
+  logged, not removed.
+- The RetroArch screen-validation kit (`debug/out/session227/ref/`) is not yet in the
+  `test-harness` branch.

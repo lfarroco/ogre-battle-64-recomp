@@ -1148,6 +1148,12 @@ The game runs end to end. A build boots the publisher stills, the title, the New
 Game opening, the map, missions and battles, the tutorial, the shop, the
 Organize Screen, the credits, the ending and the attract loop.
 
+- **Boot crash, `OGRE_CAPTURE_TARGET` crash and a TMEM load bug fixed in RT64 (session 233).**
+  The intermittent boot crash was the workload thread reading one row past the
+  framebuffer rows the State stored, because the two threads sized framebuffers
+  from different VI heights; one latched height per workload fixes it, and reads are
+  now bounded and logged. `OGRE_CAPTURE_TARGET` works on D3D12. The TMEM row skip no
+  longer adds the start address twice (`docs/rt64-findings.md` §2.8-2.10).
 - **RDP coverage rule corrected and applied in the ubershader (session 233).** The
   rule now applies only to draws with `AA_EN` (angrylion's blender uses one sample
   without it, which centre sampling already matches), uses the RDP's 0 to 3/4 sample

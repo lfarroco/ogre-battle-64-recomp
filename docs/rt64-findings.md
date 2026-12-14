@@ -94,6 +94,34 @@ All patch hunks, file paths, and line numbers are verified against `patches/rt64
 - **Rejected:** RT64's 8x MSAA sample pattern as the sample set (session 232): it spans 0 to 7/16 of a pixel instead of 0 to 3/4. A fixed depth push (1/4096 in session 232, 1/32768): the fringe of a bevel won against the face it meets and left dark dots on the Quest logo's bevels during the animation (frames 640 to 780: 1275 and 1153 isolated dark pixels against 752 with the rule off; the per-pixel push gives 746). Plain conservative rasterization (mode 1, a diagnostic for specialized shaders only) thickens the Q bevels. Screen-space (`noperspective`) barycentrics were wrong for the mission terrain's near-clipped triangles.
 - **Limits:** D3D12 only; Vulkan and Metal compile the raster shaders ahead of time and keep centre sampling. Raytraced draws are not covered. The depth push is a heuristic: hardware evaluates z at the covered sample and blends an edge pixel by coverage when the depths are within its `dz`. A decal (`ZMODE_DEC`) drawn over a gap-filling pixel can fail RT64's coplanar test. Above 1x the sample pattern applies per output pixel, so the rule closes gaps narrower than 3/4 of an output pixel. The barycentric extrapolation is first order. The mission map's edge pixels (region borders, icon outlines) change and have not been compared with parallel-RDP.
 
+### 2.8 Boot crash: the workload thread read past the stored framebuffer rows
+
+- **Patch:** `patches/rt64-ob64.patch` (`src/hle/rt64_state.{h,cpp}`: `ogreLatchedViHeight`; `src/hle/rt64_workload.{h,cpp}`: `ogreViHeight`; `src/hle/rt64_workload_queue.cpp`; `src/hle/rt64_framebuffer.{h,cpp}`: the `srcSize` bound; `src/hle/rt64_present_queue.cpp`: the scratch path passes its size)
+- **Session:** [HANDOFF-2026-12-13-session233.md](HANDOFF-2026-12-13-session233.md)
+- **Defect:** 2 of about 30 boots faulted about 1.7 s in, reading a page-aligned address past the heap (`0xC0000005`, host thread). The faulting loop is the vectorized `_byteswap_ulong` loop of `Framebuffer::copyRAMToNativeAndChanges`, inlined into `readChangeFromBytes` (found by matching the instruction bytes at `ogrebattle64.exe+0x10BA7C0` against `rt64_framebuffer.cpp.obj`; the Release exe has no PDB).
+- **Root cause:** Session 81's `framebufferHeightForDisplay(drawnBottom, workload.viFbSize[1])` sized each framebuffer on both threads: the State thread while it processes the display list (it stores that many rows in `workload.fbStorage`) and the workload thread when it reads them back (`readChangeFromStorage`). `workload.viFbSize` is written only at the end of `State::fullSync`, and `Workload::reset` does not clear it, so the State used the value the ring slot held four workloads earlier (zero on a fresh slot) and the workload thread used the current one. Upstream RT64 sized both from `drawColorRect.bottom(true)` and had no such mismatch.
+- **Evidence:** A probe that restored the old heights logged a short read on every one of 10 boots: 240 rows (153600 bytes) requested from 152960 stored, one 640-byte row past the data. The fault needs that row to cross the end of the storage vector's last page, which fits 2 crashes in 30 runs. With the latch: 0 short reads and 0 crashes in 30 boots.
+- **Fix:** The State latches one VI height per workload on first use (`ogreLatchedViHeight`; a blanked VI keeps the last visible height, as `viFbSize` did) and both threads use it. `copyRAMToNativeAndChanges` takes the source size and never reads past it; a short source is logged as `[RT64] framebuffer 0x… read … row(s) …: … bytes needed, … available (short read n)` and its tail reads as zero. The bound also covers the other paths a review found that can still hand the workload thread a short handle: `storeRAM` stores `RAMBytes` from the previous workload, and the State's and workload thread's `readHeight` bookkeeping is separate.
+- **Limit:** `FramebufferManager::uploadRAM` still reads `fb->height` rows from RDRAM without a bound (upstream).
+
+### 2.9 `OGRE_CAPTURE_TARGET` removed the D3D12 device
+
+- **Patch:** `patches/rt64-ob64.patch` (`src/hle/rt64_present_queue.cpp`)
+- **Session:** [HANDOFF-2026-12-13-session233.md](HANDOFF-2026-12-13-session233.md)
+- **Defect:** `OGRE_CAPTURE_TARGET` alone crashed the Windows build: the device was removed (`0x887A0005`) and the run faulted. The diagnostic copied the VI's source render target, which is `R16G16B16A16_UNORM`, through an `R8G8B8A8_UNORM` placed footprint. D3D12 requires the footprint's texel size to match the texture's; Metal, where the diagnostic was written, accepted it.
+- **Fix:** The copy uses the target's own format and a row pitch aligned to 256 bytes, transitions the target back to `SHADER_READ` after the copy, and writes the file only on a present that recorded a copy (before, a skipped copy re-wrote the previous frame). The file keeps `tools/rt64_target.py`'s layout: tightly packed rows of 8-byte texels; a 4-byte texel is written with 4 zero bytes. `OGRE_CAPTURE_PRESENT` also aligns its row pitch to 256 bytes, so a window width that is not a multiple of 64 no longer breaks it.
+- **Verification:** A boot with `OGRE_CAPTURE_TARGET` wrote 35 files with no crash; `tools/rt64_target.py` decodes them to the title scene.
+
+### 2.10 TMEM row skip added the start address twice
+
+- **Patch:** `patches/rt64-ob64.patch` (`src/hle/rt64_rdp.cpp`, `RDP::loadToTMEMCommon`, upstream code)
+- **Session:** [HANDOFF-2026-12-13-session233.md](HANDOFF-2026-12-13-session233.md)
+- **Defect:** For a load larger than TMEM, RT64 skips rows that a later row overwrites. It set `tmemAddressRow += (tmemAddressRow + tmemStride * rowsToSkip) & tmemMask`, which adds the start address twice: with a non-zero TMEM start every kept row landed `tmem` bytes too far, and the first word's byte address was not masked, so it could pass the 4 KiB TMEM array. The skip was also not exact for every stride: with a 24-byte stride and 16-byte rows, bytes 0-7 are written only by a skipped row.
+- **Reference:** angrylion `tmem.c`, `get_tmem_idx`: `tbase = (line * t) & 0x1ff; tbase += tmem`. A research agent and both reviewers checked the line; the review also found that an RGBA32 load with a stride of 2048 bytes and an odd word count has an odd wrap period.
+- **Fix:** `=` instead of `+=`, and the skip is taken only when rows fill their stride or the stride is a power of two of at most half the TMEM region.
+- **Trigger:** `LOADTILE` with `tmem != 0` and more rows than fit in TMEM. libultra's `gDPLoadTextureTile` loads sized to fit TMEM never reach it. Not observed in Ogre Battle 64.
+- **Rejected leads:** Antigravity's other two leads in the same file are not bugs: LOADBLOCK's `line` stride on a dxt carry matches angrylion and parallel-rdp, and LOADTILE's 4-bit `uls` truncation only matters for a 4-bit texture image, which the RDP cannot load.
+
 ---
 
 ## 3. Build and configuration gaps
