@@ -93,3 +93,19 @@ function_sizes = [
 # The game's main() is renamed to avoid conflicting with the C entry point.
 [patches]
 renamed = ["main"]
+
+# Held-button auto-repeat at the console's real-time pace at any GAME SPEED
+# (app/src/input_repeat.hpp). func_8007297C is the per-frame input pass. After
+# its only call (func_8008A600) the repeat threshold in $s2 and the rate
+# halfword are scaled by the speed multiplier, and the rate is restored at
+# L_80073054, the only path to its `jr $ra`. Nothing can run in between, so the
+# save never sees the scaled value.
+[[patches.hook]]
+func = "func_8007297C"
+before_vram = 0x800729C4
+text = "{ extern void ogre_input_repeat_begin(uint8_t*, uint64_t*); ogre_input_repeat_begin(rdram, (uint64_t*)&ctx->r18); }"
+
+[[patches.hook]]
+func = "func_8007297C"
+before_vram = 0x80073054
+text = "{ extern void ogre_input_repeat_end(uint8_t*); ogre_input_repeat_end(rdram); }"
