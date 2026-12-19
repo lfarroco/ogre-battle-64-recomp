@@ -1131,7 +1131,7 @@ index 7de5b69..1af07ac 100644
                      ext.presentGraphicsWorker->commandQueue->executeCommandLists(&commandList, 1, &waitSemaphore, 1, &signalSemaphore, 1, ext.presentGraphicsWorker->commandFence.get());
                      ext.presentGraphicsWorker->wait();
 +
-+                    if (ogreCapture.thisFrame && (ogreCapture.presentBuffer != nullptr)) {
++                    if (ogreCapture.thisFrame && (ogreCapture.presentPath != nullptr) && (ogreCapture.presentBuffer != nullptr)) {
 +                        const RenderRange readRange(0, uint64_t(ogreCapture.presentRowPitch) * ogreCapture.presentHeight);
 +                        const uint8_t *pixels = reinterpret_cast<const uint8_t *>(ogreCapture.presentBuffer->map(0, &readRange));
 +                        if (pixels != nullptr) {
