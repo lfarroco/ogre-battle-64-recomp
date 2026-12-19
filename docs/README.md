@@ -48,7 +48,7 @@ Technical documentation for the Ogre Battle 64 (USA, Rev A) PC port project.
 <!-- BEGIN GENERATED: docs-other -->
 | Document | What it covers |
 |---|---|
-| [Open Work Backlog](BACKLOG.md) | Active work items extracted from PLAN.md and the session 217–219 handoffs so future sessions can pick a task without scanning the full open-work history. Each item links to its source section and evidence. |
+| [Open Work Backlog](BACKLOG.md) | Open work items for the Ogre Battle 64 recompilation port. Each item links to its source section and evidence where applicable. |
 | [Developing](DEVELOPING.md) | Build instructions for the PC port from a fresh clone. The full reference is split across guides/app-build.md (build, run, saves, controls, overlay, and mods), guides/env-knobs.md (every `OGRE_` knob), and guides/diagnostics.md (the diagnostics toolkit). |
 | [Distribution](DISTRIBUTION.md) | The package is one executable with SDL2 linked statically. `make dist` fetches and builds a pinned SDL2 once, because Homebrew's `sdl2` is the SDL3-based compatibility shim and has no static library. |
 | [Libultra bridging (completed)](LIBULTRA-BRIDGING.md) | Status: completed (sessions 3-6, 2026-08-24/25). The game boots and runs with the runtime's native services. This document is kept for the identification method, the seed table and the staged plan that got there; the current state of the port is `PLAN.md`, and the standing rules are `AGENTS.md`. |
