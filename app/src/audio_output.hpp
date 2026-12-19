@@ -42,12 +42,11 @@ struct Config {
     uint32_t fade_frames = 96;    // 3 ms at 32 kHz
 };
 
-// Reads OGRE_AUDIO_BUFFER_MS (target, at least 52) and OGRE_AUDIO_SMOOTH=0
+// Reads OGRE_AUDIO_BUFFER_MS (target, from 52 to 500) and OGRE_AUDIO_SMOOTH=0
 // (no rate control and no concealment: the stage behaves like SDL's queue).
 Config config_from_env();
 
 struct Stats {
-    uint64_t pulled_frames = 0;
     uint64_t gaps = 0;              // times the ring ran dry
     uint64_t concealed_frames = 0;  // frames output while dry (fade + silence + fade-in wait)
     uint64_t slowed_frames = 0;     // frames output with a step below 1
@@ -60,11 +59,9 @@ public:
     void push(const int16_t* lr, size_t frames);
     // Device thread: fills `frames` interleaved stereo frames.
     void pull(int16_t* out, size_t frames);
-    size_t queued_frames();
     // The report for the runtime's AI pacing, in samples (frames * 2).
     size_t reported_samples();
     Stats take_stats();
-    const Config& config() const { return config_; }
 
 private:
     double sample(size_t index, int channel) const;  // ring index relative to the read head
@@ -81,6 +78,7 @@ private:
     double frac_ = 0.0;
     double step_ = 1.0;
     bool dry_ = true;       // concealing; starts dry so the first audio fades in
+    bool started_ = false;  // a game buffer has been pushed since reset
     double env_ = 0.0;      // output envelope, 0..1
     double hold_[2] = {0.0, 0.0};
     Stats stats_{};
