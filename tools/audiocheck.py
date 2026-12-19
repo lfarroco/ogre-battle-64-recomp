@@ -80,6 +80,8 @@ def read_wav(path: Path) -> tuple[int, array.array]:
         pos += 8 + size + (size & 1)
     if rate is None or pcm is None:
         raise CaptureError(f"{path}: missing fmt or data chunk")
+    if rate == 0:
+        raise CaptureError(f"{path}: sample rate is 0")
     samples = array.array("h")
     samples.frombytes(pcm[: len(pcm) & ~3])
     if sys.byteorder != "little":
