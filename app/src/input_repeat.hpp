@@ -37,19 +37,6 @@
 extern "C" void ogre_input_repeat_begin(uint8_t* rdram, uint64_t* threshold_reg);
 extern "C" void ogre_input_repeat_end(uint8_t* rdram);
 
-// OGRE_INPUT_TRACE=1 logs, to stderr:
-//   * `poll pad=.. key=..`: each change of the D-pad bits a controller poll
-//     reports (`get_input`), with the pad, the keyboard and everything else
-//     (the mouse's edge scroll, the live console) apart;
-//   * `game vi=.. held=.. fire=..`: each game frame in which a direction is
-//     held or fires, after `func_8007297C` has run. `fire` is the game's own
-//     new-press-or-repeat word `D_800E79BC`, `stickfire` the stick-as-D-pad
-//     version `D_800C480A`, and `pad`/`stick` the raw `OSContPad[0]`.
-// The gap between `fire` lines while one direction is held is the repeat the
-// player sees.
-extern "C" void ogre_input_trace_poll(uint16_t pad_buttons, uint16_t key_buttons,
-                                      uint16_t other_buttons);
-
 namespace ogre {
 
 // The delay/rate pair for a speed multiplier. Exposed for testing.

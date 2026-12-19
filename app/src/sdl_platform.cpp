@@ -4,7 +4,6 @@
 #include "bank_overlays.hpp"
 #include "crash_log.hpp"
 #include "input_map.hpp"
-#include "input_repeat.hpp"
 #include "map_cursor.hpp"
 #include "mission_cursor.hpp"
 #include "overlay.hpp"
@@ -2161,10 +2160,6 @@ static bool get_input(int controller_num, uint16_t* buttons, float* x, float* y)
         return false;
     }
 
-    if (controller_num == 0) {
-        ogre_input_trace_poll(pad_bits, key_bits,
-                              out_buttons & static_cast<uint16_t>(~(pad_bits | key_bits)));
-    }
     *buttons = out_buttons;
     return true;
 }

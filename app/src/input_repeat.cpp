@@ -2,10 +2,8 @@
 
 #include "input_repeat.hpp"
 
-#include <chrono>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 
@@ -35,41 +33,6 @@ uint16_t read_u16(const uint8_t* rdram, uint32_t guest) {
 
 void write_u16(uint8_t* rdram, uint32_t guest, uint16_t value) {
     std::memcpy(rdram + ((guest - 0x80000000u) ^ 2u), &value, sizeof(value));
-}
-
-// OGRE_INPUT_TRACE (see input_repeat.hpp).
-constexpr uint32_t kViCount = 0x800C4BCCu;      // retraces since boot
-// The routine's own copy of OSContPad[0] (button, stick_x, stick_y), taken by
-// `func_8008A600`; the live buffer at 0x800C4BF0 can change under it.
-constexpr uint32_t kPadSnapshot = 0x800AEE78u;
-constexpr uint32_t kHeld = 0x800E79B0u;         // held buttons, pad 0
-constexpr uint32_t kFired = 0x800E79BCu;        // new press or repeat this frame, pad 0
-constexpr uint32_t kStickFired = 0x800C480Au;   // the same with the stick as the D-pad
-constexpr uint32_t kMergedFired = 0x800E8700u;  // whichever of the two menus read
-constexpr uint16_t kDpad = 0x0F00u;
-
-uint8_t read_u8(const uint8_t* rdram, uint32_t guest) {
-    return rdram[(guest - 0x80000000u) ^ 3u];
-}
-
-uint32_t read_u32(const uint8_t* rdram, uint32_t guest) {
-    uint32_t value = 0;
-    std::memcpy(&value, rdram + (guest - 0x80000000u), sizeof(value));
-    return value;
-}
-
-double trace_ms() {
-    static const auto start = std::chrono::steady_clock::now();
-    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
-        .count();
-}
-
-bool trace_on() {
-    static const bool on = [] {
-        const char* value = std::getenv("OGRE_INPUT_TRACE");
-        return value != nullptr && value[0] != '\0' && std::strcmp(value, "0") != 0;
-    }();
-    return on;
 }
 
 // The per-button timers, per pad (stride 0x20, 16 buttons, 4 pads): the
@@ -104,7 +67,9 @@ void rescale_timers(uint8_t* rdram, uint32_t from_total, uint32_t to_total) {
             }
             uint64_t scaled = static_cast<uint64_t>(timer) * to_total / from_total;
             if (scaled >= to_total) {
-                scaled = to_total - 1;
+                // The routine compares the timer before it adds the step. A timer
+                // that was already due stays due, so the repeat is not delayed.
+                scaled = to_total;
             }
             write_u16(rdram, guest, static_cast<uint16_t>(scaled));
         }
@@ -181,53 +146,8 @@ extern "C" void ogre_input_repeat_begin(uint8_t* rdram, uint64_t* threshold_reg)
 }
 
 extern "C" void ogre_input_repeat_end(uint8_t* rdram) {
-    // Restore first, before the trace does any I/O.
     if (g_scaled) {
         write_u16(rdram, kRepeatRate, g_saved_rate);
         g_scaled = false;
-    }
-    if (trace_on()) {
-        // One line per game frame in which a D-pad direction is held or fires,
-        // so a held press shows its first repeat and its period directly.
-        const uint16_t held = read_u16(rdram, kHeld);
-        const uint16_t fired = read_u16(rdram, kFired);
-        const uint16_t stick_fired = read_u16(rdram, kStickFired);
-        const uint16_t merged = read_u16(rdram, kMergedFired);
-        static uint16_t last_held = 0;
-        if (((held | fired | stick_fired | merged | last_held) & kDpad) != 0) {
-            std::fprintf(stderr,
-                         "[input-trace] t=%.1f game vi=%u held=%04X fire=%04X stickfire=%04X "
-                         "menufire=%04X pad=%04X stick=%d,%d\n",
-                         trace_ms(), read_u32(rdram, kViCount), held, fired & kDpad,
-                         stick_fired & kDpad, merged & kDpad, read_u16(rdram, kPadSnapshot),
-                         static_cast<int8_t>(read_u8(rdram, kPadSnapshot + 2)),
-                         static_cast<int8_t>(read_u8(rdram, kPadSnapshot + 3)));
-            std::fflush(stderr);
-        }
-        last_held = held;
-    }
-}
-
-extern "C" void ogre_input_trace_poll(uint16_t pad_buttons, uint16_t key_buttons,
-                                      uint16_t other_buttons) {
-    if (!trace_on()) {
-        return;
-    }
-    // One line per change of the D-pad bits a poll reports, split by source, so
-    // a pad whose D-pad flickers shows up as a release/press pair between two
-    // game frames.
-    static uint16_t last_pad = 0;
-    static uint16_t last_key = 0;
-    static uint16_t last_other = 0;
-    pad_buttons &= kDpad;
-    key_buttons &= kDpad;
-    other_buttons &= kDpad;
-    if (pad_buttons != last_pad || key_buttons != last_key || other_buttons != last_other) {
-        std::fprintf(stderr, "[input-trace] t=%.1f poll pad=%04X key=%04X other=%04X\n",
-                     trace_ms(), pad_buttons, key_buttons, other_buttons);
-        std::fflush(stderr);
-        last_pad = pad_buttons;
-        last_key = key_buttons;
-        last_other = other_buttons;
     }
 }
