@@ -523,14 +523,13 @@ void poll_scene() {
     }
     first = false;
     last = now;
-    // The dispatcher stores the running id masked with 0x1F
-    // (docs/reference/scene-dispatch.md), so a larger value was written by
-    // something else: early in boot this word holds leftover data (0x19E8,
-    // with "MUSI" in the descriptor word). Say so, in a line without `id=`, so
-    // tools/runlog.py's timeline does not count it as a scene change.
-    if (now > 0x1F) {
-        fprintf(stderr, "[scene] t=%lldms 0x800E810E holds 0x%04X, not a scene id (the dispatcher "
-                        "stores id & 0x1F); ignored\n",
+    // The dispatcher stores the scene id when it is below 0x1F, and stores 0
+    // otherwise (0x80075E1C sltiu, 0x80075E40 sh). A value of 0x1F or more was
+    // written by something else. Early in boot this word holds leftover data
+    // (0x19E8). Say so, in a line without `id=`, so tools/runlog.py's timeline
+    // does not count it as a scene change.
+    if (now >= 0x1F) {
+        fprintf(stderr, "[scene] t=%lldms 0x800E810E holds 0x%04X, not a scene id; ignored\n",
                 (long long)scene_elapsed_ms(), now);
         fflush(stderr);
         return;
