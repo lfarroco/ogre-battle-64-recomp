@@ -21,13 +21,7 @@ bool env_off(const char* name) {
 }
 
 int16_t clamp16(double v) {
-    if (v > 32767.0) {
-        return 32767;
-    }
-    if (v < -32768.0) {
-        return -32768;
-    }
-    return static_cast<int16_t>(std::lrint(v));
+    return static_cast<int16_t>(std::clamp(std::lrint(v), -32768L, 32767L));
 }
 
 }  // namespace
@@ -37,7 +31,7 @@ Config config_from_env() {
     if (const char* v = getenv("OGRE_AUDIO_BUFFER_MS")) {
         const int ms = atoi(v);
         if (ms > 0) {
-            c.target_ms = static_cast<uint32_t>(std::max<int>(ms, static_cast<int>(kRuntimeCushionMs)));
+            c.target_ms = static_cast<uint32_t>(std::clamp(ms, static_cast<int>(kRuntimeCushionMs), 500));
         }
     }
     if (env_off("OGRE_AUDIO_SMOOTH")) {
@@ -60,6 +54,7 @@ void Stream::reset(uint32_t rate, const Config& config) {
     frac_ = 0.0;
     step_ = 1.0;
     dry_ = smooth_;
+    started_ = false;
     env_ = smooth_ ? 0.0 : 1.0;
     hold_[0] = hold_[1] = 0.0;
     stats_ = {};
@@ -86,6 +81,12 @@ void Stream::push(const int16_t* lr, size_t frames) {
         tail = tail + 1 == capacity_ ? 0 : tail + 1;
     }
     count_ += frames;
+    if (!started_) {
+        // The device pulls silence until the game's first buffer. That startup
+        // gap is not an underrun.
+        started_ = true;
+        stats_ = {};
+    }
 }
 
 void Stream::drop_front(size_t frames) {
@@ -100,7 +101,6 @@ double Stream::sample(size_t index, int channel) const {
 
 void Stream::pull(int16_t* out, size_t frames) {
     std::lock_guard lock{mutex_};
-    stats_.pulled_frames += frames;
     if (capacity_ == 0) {
         std::memset(out, 0, frames * 2 * sizeof(int16_t));
         return;
@@ -131,7 +131,9 @@ void Stream::pull(int16_t* out, size_t frames) {
     if (static_cast<double>(count_) < low) {
         want = 1.0 - config_.max_slowdown * (low - static_cast<double>(count_)) / low;
     }
-    step_ += (want - step_) * 0.2;
+    // While the ring is dry the next real audio should start at unity, not at
+    // the slowed step the empty queue would otherwise decay toward.
+    step_ = dry_ ? 1.0 : step_ + (want - step_) * 0.2;
     if (std::fabs(step_ - 1.0) < 1e-4 && want == 1.0) {
         step_ = 1.0;
     }
@@ -139,30 +141,23 @@ void Stream::pull(int16_t* out, size_t frames) {
     const size_t resume = static_cast<size_t>(rate_) * config_.resume_ms / 1000;
 
     for (size_t i = 0; i < frames; i++) {
-        if (dry_) {
-            if (count_ >= std::max<size_t>(resume, 4)) {
-                dry_ = false;
-                frac_ = 0.0;
-            } else {
-                // Fade the held sample to zero, then silence.
-                env_ = std::max(0.0, env_ - fade_step);
-                out[i * 2 + 0] = clamp16(hold_[0] * env_);
-                out[i * 2 + 1] = clamp16(hold_[1] * env_);
-                stats_.concealed_frames++;
-                continue;
-            }
-        }
-        // Catmull-Rom between frames 1 and 2 of the four the read head needs
-        // (frame 0 is the previous one). At frac 0 it returns frame 1 exactly.
-        if (count_ < 4) {
+        if (dry_ && count_ >= std::max<size_t>(resume, 4)) {
+            dry_ = false;
+            frac_ = 0.0;
+        } else if (!dry_ && count_ < 4) {
             dry_ = true;
             stats_.gaps++;
+        }
+        if (dry_) {
+            // Fade the held sample to zero, then silence.
             env_ = std::max(0.0, env_ - fade_step);
             out[i * 2 + 0] = clamp16(hold_[0] * env_);
             out[i * 2 + 1] = clamp16(hold_[1] * env_);
             stats_.concealed_frames++;
             continue;
         }
+        // Catmull-Rom between frames 1 and 2 of the four the read head needs
+        // (frame 0 is the previous one). At frac 0 it returns frame 1 exactly.
         const double t = frac_;
         for (int c = 0; c < 2; c++) {
             const double p0 = sample(0, c);
@@ -194,11 +189,6 @@ void Stream::pull(int16_t* out, size_t frames) {
         }
         drop_front(whole);
     }
-}
-
-size_t Stream::queued_frames() {
-    std::lock_guard lock{mutex_};
-    return count_;
 }
 
 size_t Stream::reported_samples() {
