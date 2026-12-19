@@ -49,12 +49,12 @@ jobs:
     if: vars.OGRE_DATA_REPO != ''
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
 
       - name: Fetch the generated game code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ vars.OGRE_DATA_REPO }}
           token: ${{ secrets.OGRE_DATA_TOKEN }}

@@ -146,7 +146,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
           fetch-depth: 0
@@ -167,7 +167,7 @@ jobs:
 
       - name: Fetch the generated game code
         if: vars.OGRE_DATA_REPO != ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ vars.OGRE_DATA_REPO }}
           token: ${{ secrets.OGRE_DATA_TOKEN }}
@@ -349,7 +349,7 @@ jobs:
           echo "collected $src"
           ls -lh "${{ matrix.dist_dir }}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.os }}
           path: ${{ matrix.dist_dir }}/*
@@ -360,7 +360,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
           merge-multiple: true
