@@ -442,7 +442,6 @@ constexpr uint64_t kCoverCheckIntervalMs = 500;
 constexpr DWORD kDwmwaCloaked = 14;
 
 struct CoverScan {
-    HWND self;
     RECT monitor;
     bool covered;
     char class_name[64];
@@ -488,8 +487,13 @@ static bool is_shell_or_overlay(HWND hwnd) {
 
 static BOOL CALLBACK find_covering_window(HWND hwnd, LPARAM param) {
     auto* scan = reinterpret_cast<CoverScan*>(param);
-    if (hwnd == scan->self || !IsWindowVisible(hwnd) || IsIconic(hwnd) || window_is_cloaked(hwnd) ||
+    if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || window_is_cloaked(hwnd) ||
         is_shell_or_overlay(hwnd)) {
+        return TRUE;
+    }
+    // A maximized window with a caption covers rcMonitor on a display with no
+    // taskbar. That is an ordinary window, not a borderless fullscreen program.
+    if (IsZoomed(hwnd) && (GetWindowLongPtr(hwnd, GWL_STYLE) & WS_CAPTION) == WS_CAPTION) {
         return TRUE;
     }
     DWORD owner_pid = 0;
@@ -525,7 +529,6 @@ static bool monitor_is_covered(HWND hwnd, char* class_name, size_t class_name_le
         return false;
     }
     CoverScan scan{};
-    scan.self = hwnd;
     scan.monitor = info.rcMonitor;
     EnumWindows(find_covering_window, reinterpret_cast<LPARAM>(&scan));
     if (scan.covered && class_name != nullptr && class_name_len > 0) {
@@ -562,15 +565,17 @@ static void place_game_window(SDL_Window* window, bool activate) {
         } else {
             flags |= SWP_NOACTIVATE;
         }
-        SetWindowPos(hwnd, covered ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, flags);
-        if (covered) {
+        if (!SetWindowPos(hwnd, covered ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, flags)) {
+            fprintf(stderr, "[SDL] SetWindowPos failed while placing the game window (error %lu)\n",
+                    GetLastError());
+        } else if (covered) {
             fprintf(stderr, "[SDL] a fullscreen window (%s) covers this display; keeping the game above it\n",
                     cover_class[0] != '\0' ? cover_class : "unknown");
         } else {
             fprintf(stderr, "[SDL] the display is clear; the game window is a normal window\n");
         }
     }
-    if (!activate) {
+    if (!activate || !covered) {
         return;
     }
     const HWND foreground = GetForegroundWindow();

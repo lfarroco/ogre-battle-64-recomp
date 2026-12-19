@@ -2,6 +2,10 @@
 
 #include "overlay.hpp"
 
+#if defined(_WIN32)
+#include <SDL_syswm.h>
+#endif
+
 #include <ultramodern/ultramodern.hpp>
 
 #include "font.hpp"
@@ -208,6 +212,22 @@ bool create_window() {
         std::fprintf(stderr, "[overlay] window: %s\n", SDL_GetError());
         return false;
     }
+#if defined(_WIN32)
+    // An owned window stays above its owner. The game window becomes
+    // WS_EX_TOPMOST while a borderless fullscreen program covers the display,
+    // and an unowned overlay would fall behind it.
+    if (g_overlay.game_window != nullptr) {
+        SDL_SysWMinfo overlay_info;
+        SDL_SysWMinfo game_info;
+        SDL_VERSION(&overlay_info.version);
+        SDL_VERSION(&game_info.version);
+        if (SDL_GetWindowWMInfo(g_overlay.window, &overlay_info) &&
+            SDL_GetWindowWMInfo(g_overlay.game_window, &game_info)) {
+            SetWindowLongPtr(overlay_info.info.win.window, GWLP_HWNDPARENT,
+                             reinterpret_cast<LONG_PTR>(game_info.info.win.window));
+        }
+    }
+#endif
     // Uniform window opacity is what lets the game show through: SDL has no
     // per-pixel alpha for a normal window, and the overlay is a separate window
     // rather than a renderer pass.
