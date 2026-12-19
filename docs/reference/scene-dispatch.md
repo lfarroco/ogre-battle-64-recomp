@@ -33,7 +33,8 @@ returns `0x8018FC3C`.
 
 The dispatcher indexes the table by scene id. The index is clamped: ids `0x1F`
 and above map to index 0. The dispatcher records the running id in
-`D_800E810E`, masked with `0x1F`.
+`D_800E810E`. An id of `0x1F` or above is stored as `0`
+(`0x80075E1C` `sltiu`, `0x80075E40` `sh`).
 
 The tool's output reproduces the hand-checked rows: id 5 (map) returns
 `0x8018FD70`, id 7 (form) returns `0x8018FDAC`, and id 13 (`0x0D`) returns
