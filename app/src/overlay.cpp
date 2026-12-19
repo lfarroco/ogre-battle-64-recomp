@@ -17,6 +17,11 @@
 #include <memory>
 #include <vector>
 
+#ifdef _WIN32
+#include <SDL_syswm.h>
+#include <windows.h>
+#endif
+
 namespace ogre {
 namespace {
 
@@ -208,6 +213,20 @@ bool create_window() {
         std::fprintf(stderr, "[overlay] window: %s\n", SDL_GetError());
         return false;
     }
+#ifdef _WIN32
+    if (g_overlay.game_window != nullptr) {
+        SDL_SysWMinfo game_info{};
+        SDL_SysWMinfo overlay_info{};
+        SDL_VERSION(&game_info.version);
+        SDL_VERSION(&overlay_info.version);
+        if (SDL_GetWindowWMInfo(g_overlay.game_window, &game_info) == SDL_TRUE &&
+            SDL_GetWindowWMInfo(g_overlay.window, &overlay_info) == SDL_TRUE &&
+            game_info.info.win.window != nullptr && overlay_info.info.win.window != nullptr) {
+            SetWindowLongPtrW(overlay_info.info.win.window, GWLP_HWNDPARENT,
+                              reinterpret_cast<LONG_PTR>(game_info.info.win.window));
+        }
+    }
+#endif
     // Uniform window opacity is what lets the game show through: SDL has no
     // per-pixel alpha for a normal window, and the overlay is a separate window
     // rather than a renderer pass.

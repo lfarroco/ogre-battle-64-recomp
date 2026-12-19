@@ -460,6 +460,8 @@ ultramodern::renderer::WindowHandle create_window(Platform& platform, const char
         return {};
     }
     platform.window = window;
+    SDL_SetWindowAlwaysOnTop(
+        window, ogre::always_on_top_mode() == ogre::AlwaysOnTopMode::On ? SDL_TRUE : SDL_FALSE);
     // The window manager can hand back a height other than the one requested, so
     // the width is re-derived from the size the window actually got. Without
     // this the 4:3 picture keeps a few pixels of pillarbox at the default
@@ -816,6 +818,18 @@ void pump_sdl_events(Platform& platform, bool* quit) {
             fprintf(stderr, "[SDL] OGRE_WINDOW_CLOSE_AT_MS: pushing a close event for window %u\n",
                     static_cast<unsigned>(synthetic.window.windowID));
             SDL_PushEvent(&synthetic);
+        }
+    }
+
+    if (platform.window != nullptr) {
+        static ogre::AlwaysOnTopMode applied_always_on_top = ogre::AlwaysOnTopMode::Off;
+        static SDL_Window* applied_always_on_top_window = nullptr;
+        const ogre::AlwaysOnTopMode desired = ogre::always_on_top_mode();
+        if (applied_always_on_top_window != platform.window || desired != applied_always_on_top) {
+            SDL_SetWindowAlwaysOnTop(platform.window,
+                                     desired == ogre::AlwaysOnTopMode::On ? SDL_TRUE : SDL_FALSE);
+            applied_always_on_top = desired;
+            applied_always_on_top_window = platform.window;
         }
     }
 

@@ -244,6 +244,19 @@ void set_display_mode(DisplayMode mode);
 // The WINDOW row's options as one string (radio markers and labels).
 std::string display_mode_text();
 
+enum class AlwaysOnTopMode {
+    Off = 0,
+    On = 1,
+};
+
+constexpr int kAlwaysOnTopModeCount = 2;
+
+const char* always_on_top_mode_label(int index);
+AlwaysOnTopMode always_on_top_mode();
+int always_on_top_mode_index();
+void set_always_on_top_mode(AlwaysOnTopMode mode);
+std::string always_on_top_mode_text();
+
 enum class RefreshRateMode {
     Original = 0,
     Fixed60 = 1,

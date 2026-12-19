@@ -41,6 +41,7 @@ WidescreenMode g_widescreen = WidescreenMode::Off;
 ResolutionMode g_resolution = ResolutionMode::Native;
 AntialiasMode g_antialias = AntialiasMode::Off;
 DisplayMode g_display = DisplayMode::Windowed;
+AlwaysOnTopMode g_always_on_top = AlwaysOnTopMode::Off;
 RefreshRateMode g_refresh_rate = RefreshRateMode::Original;
 int g_refresh_rate_manual_hz = 0;
 SoundMode g_sound = SoundMode::On;
@@ -329,6 +330,14 @@ DisplayMode parse_display(const std::string& text) {
     return DisplayMode::Windowed;
 }
 
+AlwaysOnTopMode parse_always_on_top(const std::string& text) {
+    const std::string value = lowercase(setting_value(text, "always_on_top"));
+    if (value == "on" || value == "1" || value == "true" || value == "yes") {
+        return AlwaysOnTopMode::On;
+    }
+    return AlwaysOnTopMode::Off;
+}
+
 void parse_refresh_rate_value(const std::string& raw, RefreshRateMode& mode, int& manual_hz) {
     const std::string value = lowercase(trim(raw));
     if (value.empty() || value == "original" || value == "0" || value == "off" ||
@@ -435,6 +444,7 @@ void write_settings() {
         "msaa = " + lowercase(antialias_mode_label(static_cast<int>(g_antialias))) + "\n"
         "# window: windowed or fullscreen.\n"
         "window = " + lowercase(display_mode_label(static_cast<int>(g_display))) + "\n"
+        "always_on_top = " + lowercase(always_on_top_mode_label(static_cast<int>(g_always_on_top))) + "\n"
         "refresh_rate = " + refresh_rate_config_value(g_refresh_rate, g_refresh_rate_manual_hz) + "\n"
         "# sounds: off or on.\n"
         "sounds = " + lowercase(sound_mode_label(static_cast<int>(g_sound))) + "\n"
@@ -748,6 +758,35 @@ std::string display_mode_text() {
     return radio_text(display_mode_label, kDisplayModeCount, display_mode_index());
 }
 
+const char* always_on_top_mode_label(int index) {
+    switch (static_cast<AlwaysOnTopMode>(index)) {
+        case AlwaysOnTopMode::Off: return "OFF";
+        case AlwaysOnTopMode::On:  return "ON";
+    }
+    return "OFF";
+}
+
+AlwaysOnTopMode always_on_top_mode() {
+    return g_always_on_top;
+}
+
+int always_on_top_mode_index() {
+    const int index = static_cast<int>(g_always_on_top);
+    return index >= 0 && index < kAlwaysOnTopModeCount ? index : -1;
+}
+
+void set_always_on_top_mode(AlwaysOnTopMode mode) {
+    if (mode == g_always_on_top) {
+        return;
+    }
+    g_always_on_top = mode;
+    write_settings();
+}
+
+std::string always_on_top_mode_text() {
+    return radio_text(always_on_top_mode_label, kAlwaysOnTopModeCount, always_on_top_mode_index());
+}
+
 const char* refresh_rate_mode_label(int index) {
     switch (static_cast<RefreshRateMode>(index)) {
         case RefreshRateMode::Original: return "ORIGINAL";
@@ -916,6 +955,7 @@ void load_settings(const std::filesystem::path& pref_dir) {
     ResolutionMode resolution = ResolutionMode::Native;
     AntialiasMode antialias = AntialiasMode::Off;
     DisplayMode display = DisplayMode::Windowed;
+    AlwaysOnTopMode always_on_top = AlwaysOnTopMode::Off;
     RefreshRateMode refresh_rate = RefreshRateMode::Original;
     int refresh_rate_manual_hz = 0;
     SoundMode sound = SoundMode::On;
@@ -931,6 +971,7 @@ void load_settings(const std::filesystem::path& pref_dir) {
         resolution = parse_resolution(text);
         antialias = parse_antialias(text);
         display = parse_display(text);
+        always_on_top = parse_always_on_top(text);
         parse_refresh_rate(text, refresh_rate, refresh_rate_manual_hz);
         sound = parse_sound(text);
         volume = parse_volume(text);
@@ -965,6 +1006,10 @@ void load_settings(const std::filesystem::path& pref_dir) {
         display = parse_display(std::string("window = ") + env);
         std::fprintf(stderr, "[settings] OGRE_WINDOW=%s overrides the saved window mode\n", env);
     }
+    if (const char* env = std::getenv("OGRE_ALWAYS_ON_TOP"); env != nullptr && env[0] != '\0') {
+        always_on_top = parse_always_on_top(std::string("always_on_top = ") + env);
+        std::fprintf(stderr, "[settings] OGRE_ALWAYS_ON_TOP=%s overrides the saved always_on_top mode\n", env);
+    }
     if (const char* env = std::getenv("OGRE_REFRESH_RATE"); env != nullptr && env[0] != '\0') {
         parse_refresh_rate_value(env, refresh_rate, refresh_rate_manual_hz);
         std::fprintf(stderr, "[settings] OGRE_REFRESH_RATE=%s overrides the saved refresh rate\n",
@@ -992,6 +1037,7 @@ void load_settings(const std::filesystem::path& pref_dir) {
     g_resolution = resolution;
     g_antialias = antialias;
     g_display = display;
+    g_always_on_top = always_on_top;
     g_refresh_rate = refresh_rate;
     g_refresh_rate_manual_hz = refresh_rate_manual_hz;
     g_sound = sound;
@@ -1014,11 +1060,12 @@ void load_settings(const std::filesystem::path& pref_dir) {
     }
     std::fprintf(stderr,
                  "[settings] game speed x%d, widescreen %s, resolution %s, msaa %s, window %s, "
-                 "refresh_rate %s, sounds %s, volume %d%%, mouse %s%s\n",
+                 "always_on_top %s, refresh_rate %s, sounds %s, volume %d%%, mouse %s%s\n",
                  speed, lowercase(widescreen_mode_label(static_cast<int>(widescreen))).c_str(),
                  lowercase(resolution_mode_label(static_cast<int>(resolution_mode()))).c_str(),
                  lowercase(antialias_mode_label(static_cast<int>(antialias_mode()))).c_str(),
                  lowercase(display_mode_label(static_cast<int>(display))).c_str(),
+                 lowercase(always_on_top_mode_label(static_cast<int>(always_on_top))).c_str(),
                  refresh_rate_config_value(refresh_rate, refresh_rate_manual_hz).c_str(),
                  lowercase(sound_mode_label(static_cast<int>(sound))).c_str(), volume,
                  lowercase(mouse_mode_label(static_cast<int>(mouse))).c_str(),
