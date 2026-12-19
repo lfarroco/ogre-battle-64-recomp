@@ -36,12 +36,6 @@ index 8c6af2b..a614e4e 100644
      };
  };
 \ No newline at end of file
-diff --git a/src/contrib/plume b/src/contrib/plume
---- a/src/contrib/plume
-+++ b/src/contrib/plume
-@@ -1 +1 @@
--Subproject commit d890ac899e505fb30040e037a4037cdeca68f033
-+Subproject commit d890ac899e505fb30040e037a4037cdeca68f033-dirty
 diff --git a/src/gbi/rt64_gbi_s2dex.cpp b/src/gbi/rt64_gbi_s2dex.cpp
 index 4b41bfa..13cd3c1 100644
 --- a/src/gbi/rt64_gbi_s2dex.cpp
@@ -738,7 +732,7 @@ index d7caa12..97d80bc 100644
                      result.tileWidth = tileWidth;
                      result.lineWidth = tileLineWidth;
 diff --git a/src/hle/rt64_present_queue.cpp b/src/hle/rt64_present_queue.cpp
-index 7de5b69..1af07ac 100644
+index 7de5b69..05bff7e 100644
 --- a/src/hle/rt64_present_queue.cpp
 +++ b/src/hle/rt64_present_queue.cpp
 @@ -4,12 +4,71 @@
