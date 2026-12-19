@@ -21,6 +21,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("rdram", ROOT / "tools" / "rdram.py")
@@ -55,13 +56,17 @@ class DumpOrder(unittest.TestCase):
         return rdram.Dump(path)
 
     def test_ram_key_image_is_rom_order(self):
-        d = self._dump(rom_order_image())
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("OGRE_RDRAM_ORDER", None)
+            d = self._dump(rom_order_image())
         self.assertEqual(d.order, "rom")
         self.assertEqual(d.word(0x80196A78), 0x426C7565)
         self.assertEqual(d.raw(0x80196A78, len(NAME)), NAME)
 
     def test_console_and_exit_dumps_are_host_order(self):
-        d = self._dump(host_order_image())
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("OGRE_RDRAM_ORDER", None)
+            d = self._dump(host_order_image())
         self.assertEqual(d.order, "host")
         self.assertEqual(d.word(0x80196A78), 0x426C7565)
         self.assertEqual(d.half(0x80196A78), 0x426C)
@@ -69,17 +74,10 @@ class DumpOrder(unittest.TestCase):
         self.assertEqual(d.raw(0x80196A78, len(NAME)), NAME)
 
     def test_override(self):
-        old = os.environ.get("OGRE_RDRAM_ORDER")
-        os.environ["OGRE_RDRAM_ORDER"] = "rom"
-        try:
+        with mock.patch.dict(os.environ, {"OGRE_RDRAM_ORDER": "rom"}):
             d = self._dump(host_order_image())
             self.assertEqual(d.order, "rom")
             self.assertEqual(d.word(0x80196A78), 0x65756C42)
-        finally:
-            if old is None:
-                del os.environ["OGRE_RDRAM_ORDER"]
-            else:
-                os.environ["OGRE_RDRAM_ORDER"] = old
 
     def test_swap_is_an_involution(self):
         data = rom_order_image()
