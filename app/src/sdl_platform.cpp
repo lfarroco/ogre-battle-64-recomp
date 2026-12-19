@@ -1636,13 +1636,14 @@ void console_exec(const std::string& line_in) {
         uint32_t count = num(2, 1);
         if (count == 0) count = 1;
         if (count > 256) count = 256;
-        if (!range_check(addr, count * 4)) {
+        const uint32_t width = cmd == "rb" ? 1u : cmd == "rh" ? 2u : 4u;
+        if (!range_check(addr, count * width)) {
             printf("[console] out of RDRAM: 0x%08X\n", addr);
         } else if (cmd == "rb") {
             // Logical bytes are XOR-3 inside each word, so each byte is read on
             // its own. A contiguous run from `addr ^ 3` is right only for one
             // byte (session 226: `rb 80196A78 12` printed "BinK s" for "Blue K").
-            uint8_t logical[256 * 4];
+            uint8_t logical[256];
             for (uint32_t i = 0; i < count; i++) {
                 logical[i] = console_byte(rdram, addr + i);
             }

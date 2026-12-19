@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Read an `OGRE_DUMP_RDRAM=<path>` image with the runtime's byte order.
+"""Read an RDRAM dump with the runtime's byte order.
 
-**The image stores bytes in ROM order.** The four file bytes at a guest address,
+A full `OGRE_RAM_KEY` image stores bytes in ROM order. The console `dump`/`snap`
+and the `OGRE_DUMP_RDRAM` exit dump store host order, and `Dump` normalises those
+to ROM order before any accessor runs. After that normalisation, the four file
+bytes at a guest address,
 read big-endian, are the guest word; the file byte at `a & 0x1FFFFFFF` is the
 logical byte the game holds at guest address `a`. Session 132 verified this on
 `D_8018FC88` (= `0x80269640`: the file bytes are `80 26 96 40`) and on the whole
@@ -106,10 +109,7 @@ class Dump:
         if self.order == "host":
             self.data = swap_words(self.data)
         # The whole dump in logical (guest) byte order: logical[off] ==
-        # d.byte(0x80000000 + off). The file already stores the logical bytes in
-        # order, so this is a straight copy. An earlier version transposed each
-        # 4-byte group, which is right only for a byte-reversed image and is what
-        # made the `banks` comparison read the wrong bytes (session 132).
+        # d.byte(0x80000000 + off). Host-order images were normalised above.
         self.logical = bytearray(self.data)
 
     def logical_at(self, addr: int, length: int) -> bytes:
