@@ -80,6 +80,8 @@ def read_wav(path: Path) -> tuple[int, array.array]:
         pos += 8 + size + (size & 1)
     if rate is None or pcm is None:
         raise CaptureError(f"{path}: missing fmt or data chunk")
+    if rate == 0:
+        raise CaptureError(f"{path}: sample rate is 0")
     samples = array.array("h")
     samples.frombytes(pcm[: len(pcm) & ~3])
     if sys.byteorder != "little":
@@ -224,6 +226,9 @@ def analyse(wav: Path) -> dict:
         order: list[str] = []
         ends = [b[0] for b in buffers[1:]] + [nframes]
         for (off, _, _, scene), end in zip(buffers, ends):
+            end = min(end, nframes)
+            if off >= end:
+                continue
             if scene not in scenes:
                 scenes[scene] = {"frames": 0, "sq": 0.0, "peak": 0, "silent": 0, "windows": 0}
                 order.append(scene)

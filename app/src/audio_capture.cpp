@@ -45,7 +45,7 @@ void put_u32(uint8_t* p, uint32_t v) {
 // sizes clamp at 4 GiB, about 9 hours at 32 kHz.
 void write_header(FILE* f, uint32_t rate, uint64_t frames) {
     const uint64_t bytes64 = frames * 4u;
-    const uint32_t data_bytes = bytes64 > 0xFFFFFFD3u ? 0xFFFFFFD3u : static_cast<uint32_t>(bytes64);
+    const uint32_t data_bytes = bytes64 > 0xFFFFFFD8u ? 0xFFFFFFD8u : static_cast<uint32_t>(bytes64);
     uint8_t h[44];
     memcpy(h, "RIFF", 4);
     put_u32(h + 4, 36u + data_bytes);
@@ -69,7 +69,7 @@ bool open_files(uint32_t rate) {
     if (g_wav != nullptr) {
         return true;
     }
-    if (g_failed) {
+    if (g_failed || rate == 0) {
         return false;
     }
     const char* path = capture_path();
@@ -147,11 +147,14 @@ bool device_model_enabled() {
 
 void write(const int16_t* samples, size_t count, uint32_t frequency) {
     std::lock_guard<std::mutex> lock(g_mutex);
+    if (samples == nullptr || count < 2) {
+        return;
+    }
     if (device_model_enabled() && frequency != 0) {
         model_drain(frequency);
         g_model_queued += count;
     }
-    if (!enabled() || samples == nullptr || count < 2 || !open_files(frequency)) {
+    if (!enabled() || !open_files(frequency)) {
         return;
     }
     const size_t frames = count / 2;
@@ -175,7 +178,7 @@ void write(const int16_t* samples, size_t count, uint32_t frequency) {
 
 void note_frequency(uint32_t frequency) {
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (g_idx != nullptr && frequency != g_rate) {
+    if (g_idx != nullptr) {
         fprintf(g_idx, "rate %u\n", frequency);
         fflush(g_idx);
         fprintf(stderr, "[audio-capture] AI rate changed to %u Hz; the WAV header keeps %u Hz\n",
