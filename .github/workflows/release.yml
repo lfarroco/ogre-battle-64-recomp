@@ -89,7 +89,7 @@ jobs:
               {
                   "name": "macOS (Apple Silicon)",
                   "os": "macos",
-                  "hosted": "macos-14",
+                  "hosted": "macos-15",
                   "fallback": '["self-hosted","macOS","ARM64"]',
                   "archive": "ogre-battle-64-recomp-macos-arm64.tar.gz",
                   "flavour": "tar.gz",
