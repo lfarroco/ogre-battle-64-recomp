@@ -37,13 +37,13 @@ The pipeline has three stages:
 2. **Static lifting (`N64Recomp` + `RSPRecomp`)**: translates each ELF into C under `RecompiledFuncs/`, `Bank*Funcs/`, and `RspFuncs/`.
 3. **Runtime registration (`N64ModernRuntime` + `app/src/bank_overlays.cpp`)**: links the lifted C against native OS/hardware bridges (`osPiStartDma`, `osViSwapBuffer`, `osAiSetNextBuffer`, `osSpTaskStartGo`) and binds streamed overlay function tables dynamically whenever the game DMAs a bank into RDRAM.
 
-A single rule governs debugging in this pipeline: generated C is an intermediate build artifact, never ground truth. Every control-flow or data-layout claim is verified against `mips-linux-gnu-objdump -d` on the linked ELFs and the raw ROM bytes.
+Generated C is an intermediate build artifact. Every control-flow or data-layout claim is verified against `mips-linux-gnu-objdump -d` on the linked ELFs and the raw ROM bytes.
 
 ---
 
 ## 2. Streamed Overlays and Overlapping RAM Windows
 
-The Nintendo 64 has 4 MiB of RDRAM (8 MiB with the Expansion Pak, which Ogre Battle 64 uses for its memory map). Rather than keeping all gameplay code resident, Ogre Battle 64 streams 45 overlay modules from ROM into shared RAM windows at runtime.
+The Nintendo 64 has 4 MiB of RDRAM (the port's runtime allocates 8 MiB). Ogre Battle 64 streams 45 overlay modules from ROM into shared RAM windows at runtime.
 
 ### Shared RAM arenas
 
@@ -95,7 +95,7 @@ An unmapped record is never evicted by the runtime, so the previously loaded ban
 
 ## 3. Four Recompiler Mis-Binding Failure Modes
 
-When recompiled code crashes or corrupts state, the fault is frequently a static binding mismatch rather than a game bug. Four distinct classes appeared repeatedly during bring-up.
+When recompiled code crashes or corrupts state, the fault is frequently a static binding mismatch. Four distinct classes appeared repeatedly during bring-up.
 
 ### 3.1 Cross-bank fixed-address calls
 
@@ -107,7 +107,7 @@ The rule enforced by [`tools/cross_bank.py`](../../tools/cross_bank.py) is struc
 
 In MIPS assembly, one function can fall through into or jump to the middle of another routine, sharing its stack frame. In `bankRec14b`, `0x802399AC` has no prologue: it is the continuation of `func_ovlC_80239874` and expects `sp+0x1EC`, `s0`, and floating-point registers to be initialized by its predecessor. Calling `0x802399AC` directly via `jal` executes a body whose frame contract the caller never established.
 
-In session 45, inspecting `bankRec14c` (the module scene `0x0D` streams into the same RAM for steps >= 2) showed that `0x802399AC` and `0x80239C24` are ordinary function entries in `bankRec14c`. A prologue-less `jal` target in one bank is a signal that the call targets a different resident bank, not proof of a shared tail. `make midfunc` audits all 23 prologue-less tails across the build, listing the registers and stack slots each reads before writing.
+In session 45, inspecting `bankRec14c` (the module scene `0x0D` streams into the same RAM for steps >= 2) showed that `0x802399AC` and `0x80239C24` are ordinary function entries in `bankRec14c`. A prologue-less `jal` target in one bank can indicate that the call targets a different resident bank. `make midfunc` audits all 23 prologue-less tails across the build, listing the registers and stack slots each reads before writing.
 
 ### 3.3 Function size overrides
 
@@ -127,7 +127,7 @@ lui at, 0x800b           ; %hi(0x800a83b8) = 0x800b
 lw  v0, -31816(at)       ; 0x800b0000 - 0x7c48 = 0x800a83b8
 ```
 
-Reading `lui 0x800b` and the unsigned hex `0x83b8` together yields `0x800B83B8`, which is off by `0x10000`. Earlier notes recorded the save globals and asset cache word under `0x800B8xxx` until session 217 reconciled them against `mips-linux-gnu-nm build/ogrebattle64.elf` (`0x800A83B8`, `0x800A83BC`, `0x800A8240`, `0x800ABD70`).
+Reading `lui 0x800b` and the unsigned hex `0x83b8` together yields `0x800B83B8`, which is off by `0x10000`. Earlier notes recorded the save globals under `0x800B8xxx` and the asset cache word under `0x800BBD70` until session 217 reconciled them against `mips-linux-gnu-nm build/ogrebattle64.elf` (`0x800A83B8`, `0x800A83BC`, `0x800A8240`, `0x800ABD70`).
 
 A related trap affects code search: register-relative stores such as `lui $s5, %hi(base); addiu $s5, %lo(base); sh $a0, 0($s5)` never reference the target symbol name in generated C or disassembly. Grepping for `D_8018F1C0` misses the VM's writes to it; finding all writers requires abstract interpretation over constant GPR bases (used in `docs/notes-item-re.md` and `tools/scenemap.py`).
 
@@ -205,7 +205,7 @@ Back-references copy from `dst - offset - 1` one byte at a time so overlapping r
 
 ### Hybrid CPU/RSP `njpeg` backdrops
 
-Full-screen cutscene and dialogue backdrops (75 assets total, 42 of them 320×240) are stored in a custom `'HU'`/`'HUFF'` container rather than LZ. For example, the New Game cathedral (asset `0x00183352`, ROM `0x7175A2`, payload `0x5AE0` bytes) begins with:
+Full-screen cutscene and dialogue backdrops (75 assets total, 42 of them 320×240) are stored in a custom `'HU'`/`'HUFF'` container. For example, the New Game cathedral (asset `0x00183352`, ROM `0x7175A2`, payload `0x5AE0` bytes) begins with:
 
 ```
 48 55 fe 00 01 40 00 f0 48 55 46 46 01 2c
@@ -244,15 +244,15 @@ Only two normal save slots exist because `0x10 + 2 * 0x1850 == 0x30B0`, where re
 Two implementation quirks stood out during reverse engineering:
 
 - **Offset-seeded checksums**: on SRAM, both checksums are seeded with the record's device offset (`0x10`, `0x1860`, or `0x30B0`). A valid 6,224-byte save record copied to a different slot fails validation. On a Controller Pak, the same two functions run with seed `0`, so importing a Controller Pak note into SRAM requires reseeding both halfwords (`tools/sramsave.py`).
-- **Reversed `memcpy` arguments**: the save cluster's internal `memcpy` (`0x80093060`) copies from its first argument (`src`) to its second (`dst`), the reverse of C and libultra `bcopy`/`memcpy` conventions.
+- **Reversed `memcpy` arguments**: the save cluster's internal `memcpy` (`0x80093060`) copies from its first argument (`src`) to its second (`dst`), matching `bcopy` order and reversing C `memcpy(dst, src, len)`.
 
-Loading the suspend save (record 15) calls `func_80074834(15)` at `0x801A9BCC`, which blanks the 12-byte header at `0x30B0` (leaving the 19,164-byte payload untouched) and commits the 32 KiB image through `save_commit(0x37081383)`. Because `save_record15_validate` treats a zero first word as empty, zeroing those 12 bytes deletes the suspend point. Once this path was verified, the bundled `Permanent Suspend Save` mod needed only a single `RECOMP_PATCH` on `func_80074834` that skips the header wipe for slot 15 while keeping all other slots intact.
+Loading the suspend save (record 15) calls `func_80074834(15)` at `0x801A9BCC`, which runs `func_80074F9C(15)` to clear the 12-byte header at `0x30B0` and restore `QuestOG3` at `+0x04..+0x0B` (leaving the 19,164-byte payload untouched), then commits the 32 KiB image through `save_commit(0x37081383)`. Because `save_record15_validate` treats a zero first word with a valid `QuestOG3` signature as empty, clearing the checksum word while preserving `QuestOG3` deletes the suspend point. Once this path was verified, the bundled `Permanent Suspend Save` mod needed only a single `RECOMP_PATCH` on `func_80074834` that skips the header wipe for slot 15 while keeping all other slots intact.
 
 ---
 
 ## 7. Engineering Takeaways
 
-1. **Use the binary's own invariants instead of heuristics.** The game's icache/dcache/BSS brackets gave exact code/data/BSS boundaries for all streamed banks without manual tuning, and the LZ `consumed == payload_size` invariant verified the asset decoder without running the game.
+1. **Use the binary's own invariants.** The game's icache/dcache/BSS brackets gave exact code/data/BSS boundaries for all streamed banks without manual tuning, and the LZ `consumed == payload_size` invariant verified the asset decoder without running the game.
 2. **Enforce architectural boundaries in the build.** Overlapping overlays are safe only when cross-bank calls go through runtime lookup. Turning that invariant into a failing build step (`cross_bank.py check-banks`, `make midfunc`) prevented silent re-introduction of mis-bound calls across 35 bank units.
 3. **Never treat generated code as primary evidence.** Disassembly of the linked ELF and raw ROM bytes caught oversized function overrides, dead delay-slot emissions, and `0x10000` `%lo` sign-extension mistakes that generated C obscured.
 4. **Separate mechanism from intent.** Assembly shows what a dispatcher or VM executes; it rarely says what a player expects to see. Consulting the developer as the intent oracle turned multi-session stalls into 5-minute clarifications.

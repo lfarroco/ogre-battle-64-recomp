@@ -25,9 +25,9 @@ behind the port:
 
 - Hosted site: https://lfarroco.github.io/ogre-battle-64-recomp/papers/
 - Repository source: [docs/papers/index.md](docs/papers/index.md)
-  - Paper 1 (published): [Static Recompilation and N64 Internals](docs/papers/01-static-recompilation-n64.md)
-  - Paper 2 (planned): Graphics Faithfulness, WebAssembly, Audio, and AOT Modding
-  - Paper 3 (planned): Debugging Methodology and Multi-Session Human–AI Engineering
+  - Paper 1: [Static Recompilation and N64 Internals](docs/papers/01-static-recompilation-n64.md)
+  - Paper 2: [Graphics Faithfulness, WebAssembly, Audio, and AOT Modding](docs/papers/02-graphics-wasm-audio-mods.md)
+  - Paper 3: [Debugging Methodology and Multi-Session Human–AI Engineering](docs/papers/03-debugging-ai-engineering.md)
 
 ## Requirements
 
