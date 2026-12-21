@@ -17,6 +17,18 @@ can be toggled from the Options menu; loading external `.nrm` mods is not
 supported in the browser. The renderer is documented in
 [docs/guides/web-renderer.md](docs/guides/web-renderer.md).
 
+## Technical whitepapers
+
+A three-part technical whitepaper series documents the architecture, N64
+hardware discoveries, graphics/WebAssembly work, and debugging methodology
+behind the port:
+
+- Hosted site: https://lfarroco.github.io/ogre-battle-64-recomp/papers/
+- Repository source: [docs/papers/index.md](docs/papers/index.md)
+  - Paper 1 (published): [Static Recompilation and N64 Internals](docs/papers/01-static-recompilation-n64.md)
+  - Paper 2 (planned): Graphics Faithfulness, WebAssembly, Audio, and AOT Modding
+  - Paper 3 (planned): Debugging Methodology and Multi-Session Human–AI Engineering
+
 ## Requirements
 
 The port needs an x86-64 CPU, or Apple Silicon on macOS. Its graphics

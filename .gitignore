@@ -69,3 +69,6 @@ __pycache__/
 app/src/web_mods/*.cpp
 app/src/web_mods/*.h
 app/src/web_mods/instrumented.txt
+
+# Generated HTML whitepapers (`make papers` -> tools/build_papers.py).
+app/web/papers/

@@ -722,18 +722,24 @@ web: web-mods-check
 # the files as another user cannot serve.
 WEB_DIST ?= dist-web
 
+.PHONY: papers
+papers:
+	python3 tools/build_papers.py --out app/web/papers
+
 .PHONY: web-dist
 web-dist: web
 	rm -rf "$(WEB_DIST)"
 	mkdir -p "$(WEB_DIST)"
 	cp app/web/index.html app/web/web.js app/web/audio-worklet.js \
 	   app/web/coi-serviceworker.js "$(WEB_DIST)/"
+	python3 tools/build_papers.py --out "$(WEB_DIST)/papers"
 	cp build-wasm/ogrebattle64.js build-wasm/ogrebattle64.wasm "$(WEB_DIST)/"
 	printf 'window.OGRE_WASM_DIR = "./";\n' > "$(WEB_DIST)/ogre-web-config.js"
 	: > "$(WEB_DIST)/.nojekyll"
 	@chmod -R a+rX "$(WEB_DIST)"
 	@for f in index.html web.js audio-worklet.js coi-serviceworker.js \
-	          ogre-web-config.js ogrebattle64.js ogrebattle64.wasm .nojekyll; do \
+	          ogre-web-config.js ogrebattle64.js ogrebattle64.wasm .nojekyll \
+	          papers/index.html; do \
 	  test -f "$(WEB_DIST)/$$f" || { echo "web-dist: $$f is missing from $(WEB_DIST)"; exit 1; }; \
 	done
 	@missing=$$(for f in build-wasm/ogrebattle64.*; do \
