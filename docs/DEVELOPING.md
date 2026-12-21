@@ -56,7 +56,7 @@ byte-swapped `.n64` to `.z64`.
 make regenerate
 ```
 
-`make regenerate` runs splat, the MIPS link, the 34 bank units, the main
+`make regenerate` runs splat, the MIPS link, the 35 bank units, the main
 recompilation and the RSP microcode. A fresh clone cannot build the app until
 this has run once, because the generated C is not committed.
 

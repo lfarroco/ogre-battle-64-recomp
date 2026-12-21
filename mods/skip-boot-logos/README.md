@@ -1,7 +1,7 @@
 # Skip Boot Logos
 
-An example mod for Ogre Battle 64: Recomp. It is the reference for the mod API:
-one code mod, one hook, one toggle in the client.
+An example mod for Ogre Battle 64: Recomp. It serves as a minimal reference for
+the mod API, registering a single hook and a toggle in the client.
 
 ## What it does
 

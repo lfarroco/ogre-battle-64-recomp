@@ -15,7 +15,7 @@ display_name = "Permanent Suspend Save"
 
 description = """
 The game's suspend (temporary) save is a single SRAM record that is erased as
-soon as it is loaded, so a run can be resumed once and no more. This mod keeps
+soon as it is loaded, so a run can only be resumed once. This mod keeps
 that record, so the same suspend point can be loaded again after quitting and
 restarting the game, in the same way a save state works.
 

@@ -3,7 +3,7 @@
 Goal: a native Windows/Linux/macOS and WebAssembly port of **Ogre Battle 64:
 Person of Lordly Caliber** (USA, Rev A) using static recompilation (`N64Recomp`,
 `N64ModernRuntime`, `RT64`), with modern enhancements and modding support. This
-is a bring-your-own-ROM port, not a matching decompilation.
+is a bring-your-own-ROM static recompilation port.
 
 This file lists planned future work. Past session work is recorded in
 [docs/STATUS-LOG.md](docs/STATUS-LOG.md) and the per-session handoffs under

@@ -244,7 +244,7 @@
 
   function batteryImageProblem(bytes) {
     if (!bytes || bytes.length !== SAVE_SIZE) {
-      return "the image is " + (bytes ? bytes.length : 0) + " bytes, not " + SAVE_SIZE;
+      return "the image is " + (bytes ? bytes.length : 0) + " bytes (expected " + SAVE_SIZE + ")";
     }
     var magic = "";
     for (var i = 0; i < SAVE_DEVICE_MAGIC.length; i++) {
@@ -860,8 +860,9 @@
         text: bootStarted
           ? "A code mod is loaded when the game starts. Use EXIT GAME to return " +
             "to the launcher, change the mods there, then start the game again."
-          : "The four mods this port ships, compiled into this build. The choice " +
-            "is written to mods.json and applies when the game starts."
+          : "Bundled mods compiled into this build. Changes are saved to " +
+            "mods.json and take effect when the game starts. External .nrm " +
+            "mods are not supported in the browser."
       });
     } else if (tab === "controls") {
       rows.push({ kind: "section", label: "KEYBOARD + GAMEPAD TO N64" });

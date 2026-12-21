@@ -30,8 +30,7 @@ The level-up routine `func_8016EBC4` is in `.streamedB` and *looks* hookable,
 but hooking it (entry or return) makes the port call a garbage function pointer
 during boot (`Failed to find function at 0x46220003`, then SIGSEGV). Its
 neighbours `func_8016E1FC` and `func_8016DE3C`, and the example mod's
-`func_80177DCC`, all hook fine, so that target is the problem, not streamed
-sections.
+`func_80177DCC`, all hook fine, so the issue is specific to `func_8016EBC4`.
 
 ## How it works
 
@@ -46,9 +45,9 @@ One frame hook, `func_80072944` (once per frame, measured 3072 entries over a
    character record (`func_ovlJ_801D8E90`), levels the record up
    (`func_8016EBC4`), then syncs the record back
    (`func_ovlJ_801D8DC4`). Once the record shows `level + 1`, the mod writes the
-   remainder into the record **and** into the still-live participant. The
-   participant write matters: a record-only write is undone the next time the
-   game syncs participant → record. Both copies are held for
+   remainder into the record **and** into the still-live participant. Write to
+   both copies, because a record-only write is undone the next time the game
+   syncs participant → record. Both copies are held for
    `TICK_WINDOW` (120) frames so a late sync cannot put the zero back.
 
 The addresses, read at instruction level:

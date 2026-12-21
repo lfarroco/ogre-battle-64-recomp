@@ -50,9 +50,8 @@ HOW TO PLAY
    - **Windows:** `ogrebattle64.exe`.
    - **Linux:** `ogrebattle64`.
 
-   On macOS, open the bundle and not the executable inside `Contents/MacOS`:
-   Finder opens a Terminal window for a bare executable, and the bundle is what
-   avoids that.
+   On macOS, open the `.app` bundle rather than the executable inside
+   `Contents/MacOS`, so Finder launches it without a Terminal window.
 
 2. The start screen appears:
 
@@ -136,7 +135,9 @@ The `mods/` folder holds the mods the client loads. A fresh copy of this
 package carries the example mods:
 
     mods/skip-boot-logos.nrm    Skip Boot Logos (boots straight to the title)
-    mods/exp-overflow.nrm       EXP Overflow (keeps a level-up's leftover EXP)
+    mods/exp-overflow.nrm       EXP Overflow (keeps leftover EXP after a level up)
+    mods/permanent-suspend.nrm  Permanent Suspend Save (keeps the suspend save after loading it)
+    mods/item-randomizer.nrm    Item Randomizer (experimental; randomizes dropped and found items)
 
 They ship **off**, so the game plays exactly as it did on the console until you
 turn one on: open the **MODS** tab, select its row and press SPACE. The setting
@@ -171,7 +172,7 @@ into this folder, next to the save. The file holds the reason, the fault
 address, the N64 thread call chain and the last lines of the app's own log (the
 `[boot]`, `[bank]` and `[overlays]` lines). Attach the whole file to a bug report:
 
-    https://github.com/lfarroco/ogre-battle-64-decomp/issues
+    https://github.com/lfarroco/ogre-battle-64-recomp/issues
 
 `error.log` is overwritten by the next crash. Closing the window normally writes
 nothing. A developer can also make the app crash on demand to check the file:
@@ -186,7 +187,7 @@ Linux, run the app from a terminal.
 Troubleshooting, build instructions from source, and the full list of
 environment options are in the repository:
 
-    https://github.com/lfarroco/ogre-battle-64-decomp
+    https://github.com/lfarroco/ogre-battle-64-recomp
 
 See docs/guides/app-build.md there for the diagnostics toolkit.
 
@@ -195,8 +196,8 @@ LEGAL
 -----
 
 Ogre Battle 64 (c) Quest / Nintendo. This is a fan preservation and
-interoperability project; it ships no ROM, no extracted assets and no game
-data. Supply your own legally obtained dump.
+interoperability project; it includes no ROM or game data. Supply your own
+legally obtained dump.
 
 The executable includes SDL2 (https://libsdl.org), Copyright (C) 1997-2025
 Sam Lantinga, under the zlib license — see SDL2-LICENSE.txt in this folder.

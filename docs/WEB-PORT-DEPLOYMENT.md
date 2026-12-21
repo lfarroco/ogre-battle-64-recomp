@@ -73,8 +73,8 @@ make web-dist
 python3 -m http.server --bind 127.0.0.1 --directory dist-web 8940
 ```
 
-`grep -a ogre_skip_boot_logos dist-web/ogrebattle64.wasm` is a quick proof that
-the package carries the mod; the MODS tab is the real check.
+`grep -a ogre_skip_boot_logos dist-web/ogrebattle64.wasm` confirms the binary
+carries the mod; checking the MODS tab confirms the UI sees it.
 
 ## Cross-origin isolation on a host that cannot set headers
 
@@ -99,8 +99,7 @@ a plain-HTTP LAN address.
 
 ## Local testing
 
-Serve the package with any static server. A server that does **not** send
-COOP/COEP is the interesting case, because that is what GitHub Pages is:
+Test against a server that omits COOP/COEP to match GitHub Pages:
 
 ```sh
 make web-dist

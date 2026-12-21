@@ -174,7 +174,7 @@ instead of rerolling. Measured on a New Game from the title: frames 13907, 14753
 all 39 and reported `frame acq countup reroll 13907 9 0 9`, after it each of the
 four frames reports a `re-prime` and no `replace`.
 
-**The drop table covers the map-object path, and not the battle reward.** Table O
+**The drop table covers map-object pickups only; battle rewards use a separate path.** Table O
 `0x801EDB38` is read by `func_ovlN_801AD6BC`, whose one call site is
 `0x8019F4AC` in the map scene's image (scene `0x03`), and the entry it selects is
 keyed on `lbu(0x80197708)`, a map object's type. It writes map-object action
@@ -262,7 +262,7 @@ order they appear in this file:
 | `reward-queue` | `<from> <to> <queue slot>` |
 | `already-replaced` | `<id> <slot> <list> <count>`, the grant of a value this mod has already produced |
 | `re-prime` | `<changed> <total> <list> <forced>`; `forced` is 1 when the save-field reader ran, and a bulk grant shows `changed` > 1 with `forced` 0 |
-| `acquire ref game` | `<id> <scan count> <game +0x02> <characters loaded>`, with `DIFF` in place of `game` when the two disagree. The scan is recomputed for that frame, so a `DIFF` is a real disagreement and not a stale read |
+| `acquire ref game` | `<id> <scan count> <game +0x02> <characters loaded>`, with `DIFF` in place of `game` when the two disagree. The scan is recomputed for that frame, so a `DIFF` indicates an actual disagreement rather than a stale read |
 | `frame acq countup reroll` | `<frame> <acquisitions> <count-ups> <rerolls>` |
 | `frame uses fixed stale skipped` | `<frame> <corrections> <stale records> <skipped, roster not in RAM>` |
 | `use` | `<id> <slot> <old +0x02> <new +0x02>`, one per corrected record |
@@ -316,7 +316,7 @@ make example-mods
 mods/item-randomizer/run-with-save.sh build-app/saves/before-pickup.bin --reset
 ```
 
-`--reset` matters: the port writes the battery while playing and on exit, so a
+Pass `--reset` when re-running, because the port writes the battery while playing and on exit, so a
 second run without it resumes from wherever the first stopped. With the pickup
 save used to develop this, the pristine image resumes in the mission (scene
 `0x03`, record mask `0x38C`, so record 7 is resident and the drop table is

@@ -209,7 +209,7 @@ the head and tail of a runaway walk, and calls `exec_command`.
 
 `G_MODIFYVTX`, `G_CULLDL`, `G_BRANCH_Z`, `G_LINE3D`, `G_SPECIAL_1`, `G_DMA_IO`,
 `G_LOAD_UCODE`, `G_SPNOOP` and the pipe-sync commands fall through with no
-action. `G_DL` and `G_ENDDL` are handled by the walker, not by this switch.
+action. `G_DL` and `G_ENDDL` are handled by the walker.
 
 In an S2DEX2 list the object commands are decoded before the F3DEX2 switch:
 `0xDA`, `0xDC`, `0x01` and `0x02` draw. `0xE4` (`G_RDPHALF_0`, S2DEX2's texrect
@@ -258,7 +258,7 @@ multiply:
 The viewport comes from `G_MOVEMEM` index 8. `vscale`/`vtrans` are 14.2 fixed
 point; the renderer divides them once and uses the result to map clip space to
 screen space. Before the game sends a viewport, projection output is treated as
-NDC. The NDC denominator is the screen size the viewport defines, not the
+NDC. The NDC denominator comes from the viewport's screen size rather than the
 canvas size; OB64 uses `vscale = [640 480 511 0]` for its 320x240 screen and a
 640x476 VI mode for other screens.
 
@@ -366,7 +366,7 @@ carries the same value here, so the two are equivalent.
 
 The sampler is a port of RT64's `TextureSampler.hlsli`:
 
-- tiles sample in texel space, not normalized UV space;
+- tiles sample in texel space;
 - the coordinate is quantized to the hardware's 1/128 texel;
 - `G_TF_POINT`, `G_TF_BILERP` and `G_TF_AVERAGE` are implemented; the default
   RT64 path uses its three-point filter;
@@ -381,8 +381,8 @@ The sampler is a port of RT64's `TextureSampler.hlsli`:
 
 ### Rectangles and fills
 
-`G_TEXRECT` takes its tile from the command, not from the current `G_TEXTURE`
-tile. The lower-right corner is exclusive, and an equal corner draws nothing.
+`G_TEXRECT` uses the tile specified in the command instead of the current
+`G_TEXTURE` tile. The lower-right corner is exclusive, and an equal corner draws nothing.
 A tile with `lrs == uls` or `lrt == ult` covers no texels and is skipped, matching
 RT64. A rectangle's corner UVs get half a texel subtracted
 (`OGRE_RECT_HALFPIX`, on by default) so pixel `i` samples texel `i`, which is
@@ -429,7 +429,7 @@ title's CI8 sprites use a palette loaded several scenes earlier.
 RT64's `loadWord` byte layout (`texture byte = RDRAM[address ^ 3]`)
 ([web_renderer.cpp:8063](../../app/src/web_renderer.cpp#L8063)). The load's
 source stride is the `G_SETTIMG` width converted with the image's format
-(`width << siz >> 1`), not the tile's `line`, which is the TMEM stride.
+(`width << siz >> 1`); the tile's `line` field is the TMEM stride.
 `G_LOADBLOCK` is contiguous; `G_LOADTILE` is a rectangle; `G_LOADTLUT` fills the
 palette half.
 
@@ -659,9 +659,9 @@ The current limitations are:
   decal tolerance are not implemented. Copy-mode rectangles and fractional
   rectangles differ from RT64. `G_TEXRECTFLIP`'s half-step is wrong for
   non-square flips.
-- **Display features.** Native resolution only, no MSAA, no HD, no frame
-  interpolation, no texture packs, no path tracing. Widescreen is the page's
-  counter-scaled projection, not a general RT64 aspect-ratio mode.
+- **Display features.** Renders at native resolution only (without MSAA, HD
+  scaling, frame interpolation, texture packs, or path tracing). Widescreen uses
+  a counter-scaled projection in the web page.
 - **Framebuffer-as-texture.** Opt-in and unverified as a default. The copy is
   refused when RDRAM changed, and the GPU copy is not re-uploaded.
 - **Performance.** About 29-30 display lists/s on the mission against 60 native.

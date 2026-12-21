@@ -11,16 +11,20 @@ This repository contains no game data. You must supply your own ROM dump.
 
 An experimental browser build runs at
 https://lfarroco.github.io/ogre-battle-64-recomp/. It imports and exports saves
-from the native version. Mods are not supported yet. The renderer is documented
-in [docs/guides/web-renderer.md](docs/guides/web-renderer.md).
+from the native version. The four bundled mods (`Skip Boot Logos`, `EXP
+Overflow`, `Item Randomizer`, and `Permanent Suspend Save`) are compiled in and
+can be toggled from the Options menu; loading external `.nrm` mods is not
+supported in the browser. The renderer is documented in
+[docs/guides/web-renderer.md](docs/guides/web-renderer.md).
 
 ## Requirements
 
 The port needs an x86-64 CPU, or Apple Silicon on macOS. Its graphics
 requirements come from RT64, which renders through Direct3D 12 (Shader Model
 6.0), Vulkan 1.2 or Metal. The OS must be Windows 10/11, macOS 11 or newer, or a
-glibc Linux with Vulkan 1.2. 2 GB of RAM and about 150 MB of disk are enough. A
-keyboard is enough to play. A gamepad and an audio device are optional.
+glibc Linux with Vulkan 1.2. It needs 2 GB of RAM and about 150 MB of disk
+space. A keyboard is sufficient to play; a gamepad and audio device are
+optional.
 
 In practice, players have needed only an up-to-date graphics driver. If the game
 crashes at startup, update the driver first.
@@ -37,9 +41,9 @@ recompilation.
 
 **100% static recompilation** (`tools/recompcov.py`):
 
-- **MIPS code:** 100.00% of the ROM code span (`0x001000..0x2B8B70`, excluding the `0x0DDF80..0x0E4910` data blob) is recompiled across 10 base sections and 45 streamed overlay records (35 bank units), totalling 5,038 registered function entries with 0 uncompiled code gaps and 0 ignored or stubbed functions.
+- **MIPS code:** 100.00% of the ROM code span (`0x001000..0x2B8B70`, excluding the `0x0DDF80..0x0E4910` data blob) is recompiled across 10 base sections and 45 streamed overlay records (35 bank units), totalling 5,038 registered functions (no uncompiled gaps or stubbed functions).
 - **RSP microcodes:** audio (`0x8009E050`) and njpeg (`0x8009ED80`) microcodes are recompiled; F3DEX2 and S2DEX2 graphics lists are rendered by RT64 (native) and WebGL2 (browser).
-- **Playthrough verification:** runtime testing of unexercised late-game scenes and endings is ongoing.
+- **Playthrough verification:** the native port has been played from start to finish ([full playthrough playlist](https://www.youtube.com/watch?v=Tuwyd_KH7qY&list=PLI6jUhbYKEqg)).
 
 See [PLAN.md](PLAN.md) and [docs/BACKLOG.md](docs/BACKLOG.md) for the full plan, current status and open work.
 
