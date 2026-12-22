@@ -1,5 +1,5 @@
 diff --git a/plume_d3d12.cpp b/plume_d3d12.cpp
-index 2cdcf18..4d5da7f 100644
+index 2cdcf18..afd15cc 100644
 --- a/plume_d3d12.cpp
 +++ b/plume_d3d12.cpp
 @@ -2312,7 +2312,14 @@ namespace plume {
@@ -18,6 +18,45 @@ index 2cdcf18..4d5da7f 100644
          d3d->CopyTextureRegion(&copyDstLocation, dstX, dstY, dstZ, &copySrcLocation, (srcBox != nullptr) ? &copyBox : nullptr);
          resetSamplePositions();
      }
+@@ -3102,6 +3109,7 @@ namespace plume {
+         psoDesc.RasterizerState.DepthBias = desc.depthBias;
+         psoDesc.RasterizerState.DepthBiasClamp = desc.depthBiasClamp;
+         psoDesc.RasterizerState.SlopeScaledDepthBias = desc.slopeScaledDepthBias;
++        psoDesc.RasterizerState.ConservativeRaster = desc.conservativeRasterEnabled ? D3D12_CONSERVATIVE_RASTERIZATION_MODE_ON : D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF;
+ 
+         if (desc.dynamicDepthBiasEnabled) {
+ #       ifdef PLUME_D3D12_AGILITY_SDK_ENABLED
+@@ -3728,6 +3736,21 @@ namespace plume {
+             }
+ #       endif
+ 
++            // OB64: check for conservative rasterization and pixel shader barycentrics.
++            bool conservativeRasterizationOption = false;
++            D3D12_FEATURE_DATA_D3D12_OPTIONS ob64Options = {};
++            res = deviceOption->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &ob64Options, sizeof(ob64Options));
++            if (SUCCEEDED(res)) {
++                conservativeRasterizationOption = ob64Options.ConservativeRasterizationTier != D3D12_CONSERVATIVE_RASTERIZATION_TIER_NOT_SUPPORTED;
++            }
++
++            bool barycentricsOption = false;
++            D3D12_FEATURE_DATA_D3D12_OPTIONS3 ob64Options3 = {};
++            res = deviceOption->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS3, &ob64Options3, sizeof(ob64Options3));
++            if (SUCCEEDED(res)) {
++                barycentricsOption = ob64Options3.BarycentricsSupported;
++            }
++
+             // Check if the architecture has UMA.
+             bool uma = false;
+             D3D12_FEATURE_DATA_ARCHITECTURE1 architecture1 = {};
+@@ -3762,6 +3785,8 @@ namespace plume {
+                 capabilities.resolveModes = samplePositionsOption; // Resolve modes require sample positions support.
+                 capabilities.triangleFan = triangleFanSupportOption;
+                 capabilities.dynamicDepthBias = dynamicDepthBiasOption;
++                capabilities.conservativeRasterization = conservativeRasterizationOption;
++                capabilities.barycentrics = barycentricsOption;
+                 capabilities.uma = uma;
+ 
+                 // Pretend GPU Upload heaps are supported if UMA is supported, as
 diff --git a/plume_metal.cpp b/plume_metal.cpp
 index 373c87e..4990f0b 100644
 --- a/plume_metal.cpp
@@ -83,3 +122,26 @@ index 373c87e..4990f0b 100644
          } else {
              assert(dstTexture != nullptr);
              assert(srcTexture != nullptr);
+diff --git a/plume_render_interface_types.h b/plume_render_interface_types.h
+index 9dcfedf..aad762a 100644
+--- a/plume_render_interface_types.h
++++ b/plume_render_interface_types.h
+@@ -1290,6 +1290,7 @@ namespace plume {
+         RenderStencilFaceDesc stencilBackFace;
+         RenderMultisampling multisampling;
+         bool alphaToCoverageEnabled = false;
++        bool conservativeRasterEnabled = false; // OB64: requires RenderDeviceCapabilities::conservativeRasterization.
+         RenderPrimitiveTopology primitiveTopology = RenderPrimitiveTopology::TRIANGLE_LIST;
+         RenderCullMode cullMode = RenderCullMode::NONE;
+         RenderFrontFace frontFace = RenderFrontFace::CLOCKWISE;
+@@ -1800,6 +1801,10 @@ namespace plume {
+         bool triangleFan = false;
+         bool dynamicDepthBias = false;
+ 
++        // OB64: conservative rasterization (any tier) and SV_Barycentrics in pixel shaders.
++        bool conservativeRasterization = false;
++        bool barycentrics = false;
++
+         // UMA.
+         bool uma = false;
+ 

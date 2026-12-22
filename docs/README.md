@@ -75,6 +75,8 @@ line when it has one, and otherwise its first paragraph.
 <!-- BEGIN GENERATED: handoff-index -->
 | Session | Date | Handoff | Summary |
 |---|---|---|---|
+| 233 | 2026-12-13 | [233](HANDOFF-2026-12-13-session233.md) | The developer reported that the Quest logo's white seams, fixed in session 232 (PR #12), were still visible for one frame. They then asked for the `OGRE_CAPTURE_TARGET` crash. |
+| 232 | 2026-12-13 | [232](HANDOFF-2026-12-13-session232.md) | Session 232 handoff — RT64 now emulates the RDP coverage rule for 3D triangles on D3D12, which removes the Quest logo's white seams and the Load Game book's dark dashes. |
 | 231 | 2026-12-12 | [231](HANDOFF-2026-12-12-session231.md) | Session 231 handoff — the native build's audio device now pulls from a port-owned output stage (`app/src/audio_output.cpp`) instead of SDL's queue. The stage keeps 80 ms queued. |
 | 230 | 2026-12-12 | [230](HANDOFF-2026-12-12-session230.md) | Session 230 handoff — both builds swap each stereo pair before playback. The AI's left sample is the upper halfword of each 32-bit word, RDRAM holds words in host order. |
 | 229 | 2026-12-12 | [229](HANDOFF-2026-12-12-session229.md) | Session 229 handoff — the game's audio can be captured and checked without an output device. `OGRE_AUDIO_CAPTURE=<path.wav>` writes every AI buffer to a WAV file. |
