@@ -138,13 +138,18 @@ buffers, not from this render.
   `docs/HANDOFF-2026-10-31-session207.md`.
 
 * **The readback is ordered by the game's DP-completion wait**
-  (`events.cpp:432`), not by `sp_complete()`, and `ogre_sync_framebuffers()`
-  forces the RDP's pixels back to RDRAM before the copy. The session-50
-  `waitForGameFramebuffers`/`OGRE_NJ_WAIT_MS` RSP-worker poll was deleted in
-  session 77: it never blocked in this path, and every scene that does not render
-  into its three fixed addresses paid its full 500 ms timeout per display list
-  (the boot's publisher stills ran at 2 lists/s instead of 30 —
-  `docs/HANDOFF-2026-09-18-session77.md`).
+  (`events.cpp:432`), not by `sp_complete()`. On `bankE` (`0x02`/`0x0D`),
+  `ogre_sync_framebuffers()` forces the RDP's pixels back to RDRAM before the
+  copy. Other scenes such as attract unit-info (`0x0C`, mask `0x00003C00`) do
+  not load `bankE` and copy the S2DEX2 colour target (`0x80000400` ->
+  `0x80250D08`) with their own routine after `dp_complete()`. The browser
+  renderer therefore flushes and writes back only the S2DEX2 pass's own colour
+  target(s) before `send_dl()` returns (`app/src/web_renderer.cpp`). The
+  session-50 `waitForGameFramebuffers`/`OGRE_NJ_WAIT_MS` RSP-worker poll was
+  deleted in session 77: it never blocked in this path, and every scene that
+  does not render into its three fixed addresses paid its full 500 ms timeout
+  per display list (the boot's publisher stills ran at 2 lists/s instead of 30
+  — `docs/HANDOFF-2026-09-18-session77.md`).
 
 ## Checking another background
 

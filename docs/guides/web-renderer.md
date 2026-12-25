@@ -145,9 +145,11 @@ writeback. The wait has a 1000 ms timeout and a fast path for "the queue is empt
 and nothing is waiting to be written back". The timeout exists so a missing
 flush cannot deadlock the game thread; it is logged when it fires.
 
-The runtime posts the RSP task's DP completion when `send_dl` returns. The game
-therefore runs ahead while a batch is still queued. The writeback happens at the
-game's own readback request; §7 gives the reason.
+The runtime posts the RSP task's DP completion when `send_dl` returns. For
+F3DEX2 lists the game runs ahead while a batch is still queued. For S2DEX2
+lists (the njpeg background passes), `send_dl` queues the pass's colour target
+address(es) with `publish_exec` and waits on `wait_for_sync` before returning,
+so the pixels are in RDRAM when `dp_complete` wakes any CPU copier (§7).
 
 ## 3. Display-list front end
 
@@ -528,10 +530,12 @@ to the block must be added to the key.
 
 ### Writeback
 
-The renderer writes colour images back to RDRAM only when the game asks, through
-`ogre_sync_framebuffers` (§2). It does not write on every present. Writing every
-framebuffer on every present put 16-bit pixels over a live heap block in scene
-`0x12` and crashed the game's allocator.
+The renderer writes colour images back to RDRAM in two places: through
+`ogre_sync_framebuffers` (§2, all dirty targets) and at the end of every S2DEX2
+display list in `send_dl` (only the S2DEX2 list's own colour target(s), via
+`readback_target_framebuffers`). It does not write on every present. Writing
+every framebuffer on every present put 16-bit pixels over a live heap block in
+scene `0x12` and crashed the game's allocator.
 
 `readback_framebuffer` converts the GL attachment to the image's guest format
 ([web_renderer.cpp:3595](../../app/src/web_renderer.cpp#L3595)):

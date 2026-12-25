@@ -3474,6 +3474,45 @@ class WebGLRenderer final : public ultramodern::renderer::RendererContext {
         fb_writeback_pending_.store(0, std::memory_order_relaxed);
     }
 
+    // Writes back only the listed colour targets (used for S2DEX2 njpeg passes
+    // before dp_complete() wakes the game's CPU copy). Leaving other dirty
+    // framebuffers untouched avoids writing stale pixels over RDRAM ranges the
+    // game has already reused.
+    void readback_target_framebuffers(const std::vector<uint32_t>& targets) {
+        if (!fb_writeback_enabled_) {
+            return;
+        }
+        for (uint32_t addr : targets) {
+            if (addr == 0) {
+                continue;
+            }
+            auto it = gl_framebuffers_.find(addr);
+            if (it == gl_framebuffers_.end()) {
+                continue;
+            }
+            GlFramebuffer& fb = it->second;
+            int first_row = 0, last_row = 0;
+            if (readback_framebuffer(fb, addr, &first_row, &last_row) && sync_logged_ < 6) {
+                ++sync_logged_;
+                OGRE_MILESTONE("GFX-FBSYNC",
+                               "wrote back 0x%06X %dx%d siz=%u pitch=%u guestRows=[%d,%d]",
+                               addr, fb.width, fb.height, (unsigned)fb.siz, fb.row_bytes,
+                               first_row, last_row);
+            }
+        }
+        bool any_pending = false;
+        for (const auto& [addr, fb] : gl_framebuffers_) {
+            (void)addr;
+            if (fb.max_row >= fb.min_row) {
+                any_pending = true;
+                break;
+            }
+        }
+        if (!any_pending) {
+            fb_writeback_pending_.store(0, std::memory_order_relaxed);
+        }
+    }
+
     // ----- framebuffer-as-texture diagnostic (gfx thread) ----------------------
     //
     // Deciding this needs no GL state: a recorded draw's DrawCmd already carries
@@ -4127,6 +4166,8 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
         int present_vi_height = 0;
         uint32_t sync_request = 0;
         bool sync_pending = false;
+        bool sync_all = false;
+        std::vector<uint32_t> sync_targets;
         {
             // Never block the browser main thread on the gfx pthread's mutex: a
             // contended pthread lock on a browser main thread cannot wait
@@ -4156,6 +4197,11 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
             present_pending_ = false;
             sync_request = sync_request_.load(std::memory_order_acquire);
             sync_pending = sync_request > sync_done_.load(std::memory_order_relaxed);
+            if (sync_pending) {
+                sync_all = sync_all_requested_;
+                sync_all_requested_ = false;
+                sync_targets.swap(sync_target_addrs_);
+            }
         }
 
         // Texture uploads.
@@ -5134,12 +5180,14 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
         // and at the game's own readback request; it never writes every
         // framebuffer on every present (session 170).
         if (sync_pending) {
-            readback_all_framebuffers();
+            if (sync_all) {
+                readback_all_framebuffers();
+            } else if (!sync_targets.empty()) {
+                readback_target_framebuffers(sync_targets);
+            }
             // The pixels a recorded draw put into a colour image are in RDRAM
             // again, so the gfx thread's framebuffer-as-texture ranges are stale.
             fb_writeback_epoch_.fetch_add(1, std::memory_order_release);
-        }
-        if (sync_pending) {
             sync_done_.store(sync_request, std::memory_order_release);
         }
 
@@ -5230,7 +5278,19 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
         // Publish the recorded commands under a short lock. A load that needed
         // a framebuffer already published the draws before it (see
         // tmem_load_command), so this is usually what remains after it.
-        publish_exec(ctx);
+        //
+        // Every njpeg background pass renders into a game colour image with
+        // S2DEX2 and the game's CPU copies those pixels out of RDRAM after
+        // dp_complete(). Only bankE's copier (scenes 0x02/0x0D) is patched to
+        // call ogre_sync_framebuffers(); other scenes such as attract unit-info
+        // (0x0C, mask 0x00003C00) copy with their own routine and never call it.
+        // Flush and write back the S2DEX2 target(s) before send_dl() returns so
+        // the pixels are in RDRAM when dp_complete() wakes any copier.
+        uint32_t s2d_sync_request = 0;
+        publish_exec(ctx, (st.gbi == GbiKind::S2DEX2) ? &s2d_sync_request : nullptr);
+        if (s2d_sync_request != 0) {
+            wait_for_sync(s2d_sync_request);
+        }
 
         // Every 8th frame carries a gfx-thread timestamp: the inter-frame delta
         // shows directly whether the game is pacing itself or blocked.
@@ -5349,29 +5409,7 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
         ++present_requests_;
     }
 
-    // Called from the game's own CPU thread (the recompiled njpeg readback in
-    // bankE) before it copies a framebuffer out of RDRAM. The renderer holds
-    // those pixels in a GL framebuffer object, so the browser main thread has to
-    // render them and write them back first. Returns once that has happened, or
-    // after kSyncTimeoutMs so a renderer that never flushes cannot hang the game
-    // thread forever.
-    void sync_framebuffers() {
-        if (rdram_ == nullptr) {
-            return;
-        }
-        const uint32_t request = sync_request_.fetch_add(1, std::memory_order_acq_rel) + 1;
-        // Fast path: nothing has been drawn into a colour image that RDRAM does
-        // not already hold, so there is nothing for the main thread to write
-        // back. The game reaches this several times per background assembly, and
-        // each wait costs up to one main-thread flush interval otherwise.
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            if (draw_queue_.empty() && !present_pending_ &&
-                fb_writeback_pending_.load(std::memory_order_relaxed) == 0) {
-                sync_done_.store(request, std::memory_order_release);
-                return;
-            }
-        }
+    void wait_for_sync(uint32_t request) {
         const auto start = std::chrono::steady_clock::now();
         while (sync_done_.load(std::memory_order_acquire) < request) {
             const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -5388,6 +5426,35 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
             }
             std::this_thread::sleep_for(std::chrono::microseconds(200));
         }
+    }
+
+    // Called from the game's own CPU thread (the recompiled njpeg readback in
+    // bankE) before it copies a framebuffer out of RDRAM. The renderer holds
+    // those pixels in a GL framebuffer object, so the browser main thread has to
+    // render them and write them back first. Returns once that has happened, or
+    // after kSyncTimeoutMs so a renderer that never flushes cannot hang the game
+    // thread forever.
+    void sync_framebuffers() {
+        if (rdram_ == nullptr) {
+            return;
+        }
+        uint32_t request = 0;
+        // Fast path: nothing has been drawn into a colour image that RDRAM does
+        // not already hold, so there is nothing for the main thread to write
+        // back. The game reaches this several times per background assembly, and
+        // each wait costs up to one main-thread flush interval otherwise.
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (draw_queue_.empty() && !present_pending_ &&
+                fb_writeback_pending_.load(std::memory_order_relaxed) == 0 &&
+                sync_target_addrs_.empty() && !sync_all_requested_) {
+                return;
+            }
+            sync_all_requested_ = true;
+            request = sync_request_.fetch_add(1, std::memory_order_acq_rel) + 1;
+        }
+        const auto start = std::chrono::steady_clock::now();
+        wait_for_sync(request);
         // Diagnostic: what the CPU is about to read out of RDRAM. The game
         // picks one of the three framebuffers; if the copy comes out black,
         // this says whether RDRAM held the rendered pixels at that moment.
@@ -5928,6 +5995,11 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
     std::atomic<uint32_t> sync_request_{0};
     std::atomic<uint32_t> sync_done_{0};
     std::atomic<unsigned> sync_timeouts_{0};
+    // Protected by mutex_: sync_all_requested_ writes back every dirty colour
+    // image (bankE ogre_sync_framebuffers); sync_target_addrs_ writes back only
+    // the listed S2DEX2 target(s) before dp_complete() fires.
+    bool sync_all_requested_ = false;
+    std::vector<uint32_t> sync_target_addrs_;
     // Draws that landed in a colour image whose pixels are not in RDRAM yet.
     // send_dl() sets it when it publishes draws and the main thread clears it
     // after a writeback; sync_framebuffers() reads it to decide whether it has
@@ -6220,14 +6292,22 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
         static constexpr uint32_t kLoadRing = 20;
         gbi::DlCommand load_ring[kLoadRing];
         uint32_t load_ring_count = 0;
+        // Colour image addresses drawn by an S2DEX2 display list, synced back
+        // to RDRAM when send_dl() finishes so any CPU readback sees the pixels.
+        std::vector<uint32_t> s2d_targets;
     };
 
     // Publishes the draws and texture uploads an in-progress display list has
     // recorded so far. send_dl() publishes the rest when the walk ends. A
     // framebuffer-source texture load publishes early: the pixels it has to read
     // are produced by draws that are still in this context (session 193).
-    void publish_exec(ExecCtx& ctx) {
-        if (ctx.draws.empty() && ctx.tex.empty()) {
+    // When `out_sync_request` is non-null, any recorded S2DEX2 targets are
+    // queued for writeback under the same lock so the next flush renders and
+    // reads them back in one pass.
+    void publish_exec(ExecCtx& ctx, uint32_t* out_sync_request = nullptr) {
+        const bool want_sync =
+            (out_sync_request != nullptr) && fb_writeback_enabled_ && !ctx.s2d_targets.empty();
+        if (ctx.draws.empty() && ctx.tex.empty() && !want_sync) {
             return;
         }
         std::lock_guard<std::mutex> lock(mutex_);
@@ -6246,6 +6326,19 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
         }
         ctx.draws.clear();
         ctx.tex.clear();
+        if (want_sync) {
+            for (uint32_t addr : ctx.s2d_targets) {
+                if (addr != 0 &&
+                    std::find(sync_target_addrs_.begin(), sync_target_addrs_.end(), addr) ==
+                        sync_target_addrs_.end()) {
+                    sync_target_addrs_.push_back(addr);
+                }
+            }
+            ctx.s2d_targets.clear();
+            if (!sync_target_addrs_.empty()) {
+                *out_sync_request = sync_request_.fetch_add(1, std::memory_order_acq_rel) + 1;
+            }
+        }
         g_exec_draws.store(draws_recorded_, std::memory_order_relaxed);
     }
 
@@ -8494,6 +8587,11 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
         // recursive) and starved the browser main thread's flush.
         note_depth_census(*ctx->st, cmd);
         note_fb_write(cmd);
+        if (ctx->st != nullptr && ctx->st->gbi == GbiKind::S2DEX2 && cmd.fb_address != 0 &&
+            std::find(ctx->s2d_targets.begin(), ctx->s2d_targets.end(), cmd.fb_address) ==
+                ctx->s2d_targets.end()) {
+            ctx->s2d_targets.push_back(cmd.fb_address);
+        }
         if (ctx->draws.size() < 16384) {
             ctx->draws.push_back(cmd);
         }

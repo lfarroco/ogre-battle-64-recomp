@@ -75,6 +75,7 @@ line when it has one, and otherwise its first paragraph.
 <!-- BEGIN GENERATED: handoff-index -->
 | Session | Date | Handoff | Summary |
 |---|---|---|---|
+| 234 | 2026-12-25 | [234](HANDOFF-2026-12-25-session234.md) | Session 234 handoff — the browser renderer now flushes and writes back an S2DEX2 display list's colour target(s) before `send_dl()` returns. |
 | 233 | 2026-12-13 | [233](HANDOFF-2026-12-13-session233.md) | The developer reported that the Quest logo's white seams, fixed in session 232 (PR #12), were still visible for one frame. They then asked for the `OGRE_CAPTURE_TARGET` crash. |
 | 232 | 2026-12-13 | [232](HANDOFF-2026-12-13-session232.md) | Session 232 handoff — RT64 now emulates the RDP coverage rule for 3D triangles on D3D12, which removes the Quest logo's white seams and the Load Game book's dark dashes. |
 | 231 | 2026-12-12 | [231](HANDOFF-2026-12-12-session231.md) | Session 231 handoff — the native build's audio device now pulls from a port-owned output stage (`app/src/audio_output.cpp`) instead of SDL's queue. The stage keeps 80 ms queued. |
