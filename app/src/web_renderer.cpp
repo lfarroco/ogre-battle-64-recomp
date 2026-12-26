@@ -1442,17 +1442,19 @@ int tex_modulo(int x, int y) {
 vec4 sampler_texel(int unit, ivec2 t, vec2 size, ivec2 cm, ivec2 mask, vec2 win) {
     ivec2 hi = ivec2(size) - ivec2(1);
     // clampWrapMirrorSample: clamp to the tile window first, then wrap.
-    if (cm.x == 2) t.x = clamp(t.x, 0, hi.x);
-    if (cm.y == 2) t.y = clamp(t.y, 0, hi.y);
+    // G_TX_CLAMP is bit 1 and G_TX_MIRROR is bit 0; test each bit rather than
+    // equality so G_TX_CLAMP | G_TX_MIRROR (3) applies both.
+    if ((cm.x & 2) != 0) t.x = clamp(t.x, 0, hi.x);
+    if ((cm.y & 2) != 0) t.y = clamp(t.y, 0, hi.y);
     if (mask.x > 0) {
-        if (cm.x == 1 && tex_modulo(t.x, mask.x * 2) >= mask.x) {
+        if ((cm.x & 1) != 0 && tex_modulo(t.x, mask.x * 2) >= mask.x) {
             t.x = (mask.x - 1) - tex_modulo(t.x, mask.x);
         } else {
             t.x = tex_modulo(t.x, mask.x);
         }
     }
     if (mask.y > 0) {
-        if (cm.y == 1 && tex_modulo(t.y, mask.y * 2) >= mask.y) {
+        if ((cm.y & 1) != 0 && tex_modulo(t.y, mask.y * 2) >= mask.y) {
             t.y = (mask.y - 1) - tex_modulo(t.y, mask.y);
         } else {
             t.y = tex_modulo(t.y, mask.y);
@@ -7102,7 +7104,7 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
                 // same way). Reading them the other way round turns every
                 // `gSPTextureRectangle(pkt, 0, 0, w-1, h-1, ...)` - including
                 // the game's full-screen background - into an inverted rect.
-                ctx->pending_texrect = (op == gbi::OP_TEXRECT);
+                ctx->pending_texrect = true;
                 ctx->pending_texrect_flip = (op == gbi::OP_TEXRECTFLIP);
                 ctx->rdp_half1 = 0;
                 ctx->rdp_half2 = 0;
@@ -7227,6 +7229,7 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
                 t.masks = static_cast<uint8_t>(p0(w1, 4, 4));
                 t.shiftt = static_cast<uint8_t>(p0(w1, 10, 4));
                 t.shifts = static_cast<uint8_t>(p0(w1, 0, 4));
+                t.image_valid = false;
                 claim_tile_load(st, tile);
                 break;
             }
@@ -8131,6 +8134,10 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
         const uint32_t lut_mode = (st.othermode_h >> 14) & 3u;
         const uint64_t source_key = tile_source_key(st, t, w, h, lut_mode);
         if (t.image_valid && t.image.decode_key == source_key) {
+            // G_SETTILESIZE can shift uls/ult without changing w, h, or TMEM
+            // bytes; keep the UV origin current on the decode-cache fast path.
+            t.image.origin_s = x0;
+            t.image.origin_t = y0;
             return;   // already decoded and queued for this draw
         }
 
@@ -9759,15 +9766,14 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
         const float w = static_cast<float>(xh - xl);
         const float h = static_cast<float>(yh - yl);
 
-        // UV at the four corners. TEXRECTFLIP swaps the S/T axes.
-        const float su = ctx->pending_texrect_flip ? dv : du;   // S step per pixel on x
-        const float sv = ctx->pending_texrect_flip ? du : dv;   // T step per pixel on y
+        // UV at the four corners. TEXRECTFLIP swaps which screen axis steps S
+        // and T: s(x, y) = us + du * (y - yl), t(x, y) = vs + dv * (x - xl).
         float uv[4][2];
         if (ctx->pending_texrect_flip) {
             uv[0][0] = us;              uv[0][1] = vs;                       // (xl, yl)
-            uv[1][0] = us + dv * h;     uv[1][1] = vs;                       // (xh, yl)
-            uv[2][0] = us;              uv[2][1] = vs + du * w;              // (xl, yh)
-            uv[3][0] = us + dv * h;     uv[3][1] = vs + du * w;              // (xh, yh)
+            uv[1][0] = us;              uv[1][1] = vs + dv * w;              // (xh, yl)
+            uv[2][0] = us + du * h;     uv[2][1] = vs;                       // (xl, yh)
+            uv[3][0] = us + du * h;     uv[3][1] = vs + dv * w;              // (xh, yh)
         } else {
             uv[0][0] = us;              uv[0][1] = vs;                       // (xl, yl)
             uv[1][0] = us + du * w;     uv[1][1] = vs;                       // (xh, yl)
@@ -9787,8 +9793,8 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
         // (session 195; `docs/HANDOFF-2026-10-25-session195.md`).
         // Bit 15 of `ogre_gfx_debug_flags` is the live off switch.
         if (rect_halfpix_enabled(rect_halfpix_)) {
-            const float halfu = 0.5f * su;
-            const float halfv = 0.5f * sv;
+            const float halfu = 0.5f * du;
+            const float halfv = 0.5f * dv;
             for (auto& c : uv) {
                 c[0] -= halfu;
                 c[1] -= halfv;
@@ -9875,8 +9881,10 @@ static uint64_t draw_uniform_key(const DrawCmd& c, int debug_mode, int show_alph
             // The texel window the rectangle walks, in whole texels, the same
             // way the native trace computes it: s and t are in 1/32 texel and
             // dsdx/dtdy change by 1/1024 texel per pixel.
-            const int s_end = s0 + (dsdx * px_w) / 32;
-            const int t_end = t0 + (dtdy * px_h) / 32;
+            const int s_span = ctx->pending_texrect_flip ? px_h : px_w;
+            const int t_span = ctx->pending_texrect_flip ? px_w : px_h;
+            const int s_end = s0 + (dsdx * s_span) / 32;
+            const int t_end = t0 + (dtdy * t_span) / 32;
             const int s_a = s0 / 32, s_b = s_end / 32;
             const int t_a = t0 / 32, t_b = t_end / 32;
             OGRE_MILESTONE("GFX-TEXTRACE",
